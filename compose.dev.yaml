@@ -1,0 +1,50 @@
+# 本機示範環境：假 AD、測試郵件收件匣與虛構示範資料。絕不用於 UAT 或正式環境。
+#   cp .env.example .env
+#   docker compose -f compose.yaml -f compose.dev.yaml up --build
+x-dev: &dev
+  OHJ_LDAP_URL: ldap://devldap:13890
+  OHJ_LDAP_ALLOW_PLAINTEXT: "true"
+  OHJ_LDAP_BIND_DN: CN=svc,OU=Service,DC=example,DC=test
+  OHJ_LDAP_BIND_PASSWORD: svc-password
+  OHJ_LDAP_BASE_DN: OU=Users,DC=example,DC=test
+  OHJ_SMTP_ADDR: mail:1025
+  OHJ_SMTP_ALLOW_PLAINTEXT: "true"
+  OHJ_ENV: dev
+
+services:
+  api:
+    image: oh-my-jira:dev
+    build: {context: ., target: dev}
+    environment: *dev
+    depends_on:
+      devldap: {condition: service_started}
+
+  worker:
+    image: oh-my-jira:dev
+    build: {context: ., target: dev}
+    environment: *dev
+
+  devldap:
+    image: oh-my-jira:dev
+    build: {context: ., target: dev}
+    command: ["/usr/local/bin/devldap"]
+    environment:
+      OHJ_ENV: dev
+      DEVLDAP_LISTEN: 0.0.0.0:13890
+
+  seed:
+    image: oh-my-jira:dev
+    build: {context: ., target: dev}
+    command: ["/usr/local/bin/devseed"]
+    restart: "no"
+    environment:
+      <<: *dev
+      OHJ_DATABASE_URL: postgres://ohj:${OHJ_DB_PASSWORD:?}@db:5432/ohj?sslmode=disable
+    depends_on:
+      api: {condition: service_healthy}
+
+  mail:
+    image: axllent/mailpit
+    restart: unless-stopped
+    ports:
+      - 127.0.0.1:8025:8025

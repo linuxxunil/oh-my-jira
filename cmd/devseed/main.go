@@ -95,6 +95,33 @@ func main() {
 	seed(base)
 }
 
+// advance 讓看板與 burndown 有內容：兩張完成、兩張進行中。需在 sprint 開始後執行。
+func advance(c *client, keys []string) {
+	for n, key := range keys {
+		target := int64(3)
+		if n >= 2 {
+			target = 2
+		}
+		if n >= 4 {
+			return
+		}
+		var view struct {
+			Transitions []struct {
+				ID string `json:"id"`
+				To int64  `json:"to"`
+			} `json:"transitions"`
+		}
+		c.do("GET", "/issues/"+key, nil, &view)
+		for _, t := range view.Transitions {
+			if t.To == target {
+				c.do("POST", "/issues/"+key+"/transitions", map[string]any{"transitionId": t.ID, "fields": map[string]any{}}, nil)
+				c.do("POST", "/issues/"+key+"/comments", map[string]any{"body": "進度已更新（示範留言）。"}, nil)
+				break
+			}
+		}
+	}
+}
+
 func seed(base string) {
 	// 目錄帳號登入一次後才會出現在使用者清單
 	for _, u := range []string{"amy", "bob"} {
@@ -150,6 +177,7 @@ func seed(base string) {
 
 	people := []int64{who["amy"], who["bob"]}
 	n := 0
+	var started []string
 	for _, e := range []struct {
 		epic    string
 		stories []string
@@ -169,6 +197,7 @@ func seed(base string) {
 				"description": "h3. 需求\n" + summary + "。\n\n* 虛構示範內容\n* 可任意修改"})
 			if n < 6 {
 				c.do("PUT", "/issues/"+story.Key+"/schedule", map[string]any{"sprint": sprint.ID}, nil)
+				started = append(started, story.Key)
 			}
 			if n%4 == 0 {
 				create("Sub-task", map[string]any{"summary": "撰寫測試：" + summary, "parentId": story.ID})
@@ -180,6 +209,7 @@ func seed(base string) {
 	create("Task", map[string]any{"summary": "整理部署文件"})
 
 	c.do("POST", fmt.Sprintf("/sprints/%d/start", sprint.ID), map[string]any{"endAt": time.Now().AddDate(0, 0, 14)}, nil)
+	advance(c, started)
 	var structure created
 	c.do("POST", "/structures", map[string]any{"name": "示範結構", "everyoneLevel": "edit"}, &structure)
 	nodes := fmt.Sprintf("/structures/%d/nodes", structure.ID)

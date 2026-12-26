@@ -91,6 +91,7 @@ table.grid tbody tr:hover { background: var(--ohj-bg-hover); }
 /* 樹 */
 .tree { border: 1px solid var(--ohj-border-card); border-radius: var(--ohj-radius); background: #fff; overflow: auto; outline: none; }
 .tree-row { position: absolute; left: 0; right: 0; display: flex; align-items: center; height: 32px; border-bottom: 1px solid var(--ohj-bg-hover); white-space: nowrap; }
+.tree-head { display: flex; align-items: center; height: 32px; position: sticky; top: 0; z-index: 1; background: #fff; border-bottom: 1px solid var(--ohj-border-card); }
 .tree-row.selected { background: var(--semi-color-primary-light-default); }
 .tree-row.drop-before { box-shadow: 0 2px 0 var(--ohj-primary) inset; }
 .tree-row.drop-after { box-shadow: 0 -2px 0 var(--ohj-primary) inset; }

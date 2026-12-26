@@ -55,14 +55,15 @@ export function VirtualTree<R extends TreeRow>(p: Props<R>) {
   const width = p.columns.reduce((a, c) => a + c.width, 0)
   return (
     <div>
-      <div className="row muted" style={{ gap: 0 }}>
-        {p.columns.map((c) => (
-          <div key={c.key} className="tree-cell" style={{ width: c.width }}>
-            {c.title}
-          </div>
-        ))}
-      </div>
       <div ref={scroller} className="tree" style={{ height: p.height }} tabIndex={0} onKeyDown={onKeyDown} role="treegrid">
+        {/* 表頭放在捲動區內，欄位超出寬度時與內容一起左右捲動 */}
+        <div className="tree-head muted" style={{ minWidth: width }}>
+          {p.columns.map((c) => (
+            <div key={c.key} className="tree-cell" style={{ width: c.width }}>
+              {c.title}
+            </div>
+          ))}
+        </div>
         <div style={{ height: virt.getTotalSize(), position: 'relative', minWidth: width }}>
           {virt.getVirtualItems().map((v) => (
             <Row key={p.rows[v.index].id} top={v.start} row={p.rows[v.index]} tree={p} />

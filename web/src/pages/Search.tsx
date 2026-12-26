@@ -152,15 +152,15 @@ export default function Search() {
                 {rows.length > 0 && <a href={`/api/search/export?jql=${encodeURIComponent(jql)}`} download>{t('search.export')}</a>}
               </div>
             </div>
-            <Table rowKey="key" pagination={false} size="small" dataSource={rows}
+            <Table rowKey="key" pagination={false} size="small" dataSource={rows} scroll={{ x: 1010 }}
               rowSelection={{ selectedRowKeys: chosen, onChange: (keys) => setChosen((keys ?? []).map(String)) }} empty={t('common.none')} columns={[
               { title: t('field.key'), dataIndex: 'key', width: 120, render: (key: string) => <Link to="/browse/$key" params={{ key }}>{key}</Link> },
-              { title: t('field.summary'), dataIndex: 'summary', render: (v: string, i: Issue) => <>{v}{i.voided && <Tag color="red">{t('issue.voided')}</Tag>}</> },
+              { title: t('field.summary'), dataIndex: 'summary', width: 300, render: (v: string, i: Issue) => <>{v}{i.voided && <Tag color="red">{t('issue.voided')}</Tag>}</> },
               { title: t('field.type'), dataIndex: 'typeName', width: 100 },
               { title: t('field.status'), width: 110, render: (_: unknown, i: Issue) => <StatusTag issue={i} /> },
               { title: t('field.priorityId'), dataIndex: 'priorityName', width: 90 },
               { title: t('field.assigneeId'), dataIndex: 'assigneeName', width: 120 },
-              { title: t('field.updated'), dataIndex: 'updatedAt', width: 190, render: (v: string) => formatTime(v) },
+              { title: t('field.updated'), dataIndex: 'updatedAt', width: 170, render: (v: string) => formatTime(v) },
             ]} />
             {results.hasNextPage && <Button style={{ marginTop: 12 }} loading={results.isFetchingNextPage} onClick={() => results.fetchNextPage()}>{t('search.more')}</Button>}
           </div>

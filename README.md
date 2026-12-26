@@ -43,6 +43,7 @@ make e2e    # Playwright 端對端測試
 
 ## 文件
 
+- `docs/acceptance.md`：驗收清單、截圖與未實測項目
 - `docs/operations.md`：部署、備份與還原
 - `docs/jql.md`：支援的 JQL 語法
 - `docs/load-test.md`：負載測試方式與結果

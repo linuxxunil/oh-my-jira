@@ -142,7 +142,7 @@ export default function StructureView() {
           onDrop={canEdit ? move : undefined}
           onKey={keyboard}
           columns={[
-            { key: 'summary', title: columnTitle({ key: 'summary' }), width: 420, render: (r) => summaryCell(r, save) },
+            { key: 'summary', title: columnTitle({ key: 'summary' }), width: 340, render: (r) => summaryCell(r, save) },
             ...columns.map((c) => renderColumn(c, lookups, save)),
           ]}
         />

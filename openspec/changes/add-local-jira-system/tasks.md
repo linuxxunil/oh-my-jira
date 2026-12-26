@@ -15,7 +15,7 @@
 - [x] 2.2 建立 Vite + React + Semi Design 前端、主題檔與中英語系檔，內嵌到 API；語系鍵值一致性檢查通過，`/browse/X-1` 直接開啟可載入頁面
 - [x] 2.3 以看板拖放與 5,000 列虛擬樹驗證 Semi 與 pragmatic-drag-and-drop，端對端測試可拖放；結論記於 `docs/frontend.md`
 - [ ] 2.4 建立 `compose.dev.yaml`（測試 LDAP、郵件、虛構示範資料）與 `README.md` 啟動說明，從乾淨 clone 依說明可登入
-- [ ] 2.5 建立 `.gitignore` 與提交前檢查，測試確認含權杖或非虛構總部網址的檔案會被擋下
+- [x] 2.5 建立 `.gitignore` 與提交前檢查，測試確認含權杖或非虛構總部網址的檔案會被擋下
 
 ## 3. 帳號、權限與介面框架
 

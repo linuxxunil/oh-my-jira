@@ -40,3 +40,5 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: python3 -m unittest discover -s scripts/hq-probe
+      - run: python3 -m unittest discover -s scripts/precommit
+      - run: python3 scripts/precommit/check.py --all

@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/linuxxunil/oh-my-jira/internal/issue"
+	"github.com/linuxxunil/oh-my-jira/internal/jobs"
 	"github.com/linuxxunil/oh-my-jira/internal/jql"
 )
 
@@ -174,4 +175,16 @@ func (s *server) rebuildSearch(w http.ResponseWriter, r *http.Request) error {
 		return errCode(http.StatusServiceUnavailable, "search_unavailable")
 	}
 	return done(w, s.Search.RequestRebuild(r.Context()))
+}
+
+// backupStatus 回傳備份狀態；未啟用備份的環境回 expected=false。
+func (s *server) backupStatus(w http.ResponseWriter, r *http.Request) error {
+	if !s.Cfg.BackupExpected {
+		return ok(w, map[string]any{"expected": false})
+	}
+	state, err := (&jobs.Backup{Pool: s.Pool}).State(r.Context())
+	if err != nil {
+		return err
+	}
+	return ok(w, map[string]any{"expected": true, "lastSuccess": state.LastSuccess, "overdue": state.Overdue})
 }

@@ -467,4 +467,8 @@ export default {
   'burndown.at': '時間',
   'burndown.table': '資料表',
   'burndown.none': '尚無已開始的 Sprint',
+  'admin.backup': '備份',
+  'admin.backupOff': '此環境未啟用備份',
+  'admin.backupLast': '最後成功備份：{time}',
+  'admin.backupOverdue': '已超過 1 小時未成功',
 } as const

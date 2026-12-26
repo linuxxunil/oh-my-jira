@@ -469,5 +469,9 @@ const en: Record<keyof typeof zh, string> = {
   'burndown.at': 'Time',
   'burndown.table': 'Data table',
   'burndown.none': 'No started sprint yet',
+  'admin.backup': 'Backup',
+  'admin.backupOff': 'Backup is not enabled here',
+  'admin.backupLast': 'Last successful backup: {time}',
+  'admin.backupOverdue': 'No success for over 1 hour',
 }
 export default en

@@ -167,6 +167,7 @@ func (s *server) routes(r chi.Router) {
 
 	r.Route("/admin", func(r chi.Router) {
 		r.Use(requireAdmin)
+		r.Get("/backup", h(s.backupStatus))
 		r.Get("/search", h(s.searchStatus))
 		r.Post("/search/rebuild", h(s.rebuildSearch))
 		r.Post("/statuses", h(s.addStatus))

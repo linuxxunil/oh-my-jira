@@ -146,6 +146,10 @@ func (a *App) RunWorker(ctx context.Context) error {
 		}},
 		{Name: "session-cleanup", Every: time.Hour, Run: func(ctx context.Context) error { return store.New(a.Pool).DeleteExpiredSessions(ctx) }},
 	}
+	if a.Cfg.BackupExpected {
+		backup := &jobs.Backup{Pool: a.Pool, Mail: a.Mail, OpsEmail: a.Cfg.OpsEmail}
+		tasks = append(tasks, jobs.Task{Name: "backup-watch", Every: 5 * time.Minute, Run: backup.Watch})
+	}
 	if s := a.Search(); s != nil {
 		tasks = append(tasks,
 			jobs.Task{Name: "search-index", Every: time.Second, Run: quiet(func(ctx context.Context) error { return s.Drain(ctx) })},

@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { UserSelect } from '../components/UserSelect'
 import { useT } from '../i18n'
 import { api } from '../lib/api'
-import { useAction, useMe } from '../lib/hooks'
+import { formatTime, useAction, useMe } from '../lib/hooks'
 import type { User } from '../lib/types'
 import type { Group } from './Members'
 
@@ -38,6 +38,24 @@ function SearchIndex() {
         </p>
       )}
       <Button loading={status?.rebuilding} onClick={() => act(() => api('/admin/search/rebuild', { method: 'POST' }), ['search-status'])}>{t('admin.rebuild')}</Button>
+    </div>
+  )
+}
+
+function Backup() {
+  const { t } = useT()
+  const status = useQuery({ queryKey: ['backup-status'], queryFn: () => api<{ expected: boolean; lastSuccess: string | null; overdue: boolean }>('/admin/backup'), refetchInterval: 60_000 }).data
+  if (!status) return null
+  return (
+    <div className="card">
+      <h3>{t('admin.backup')}</h3>
+      {!status.expected && <p className="muted">{t('admin.backupOff')}</p>}
+      {status.expected && (
+        <p role={status.overdue ? 'alert' : undefined} className={status.overdue ? 'required' : undefined}>
+          {t('admin.backupLast', { time: status.lastSuccess ? formatTime(status.lastSuccess) : t('common.none') })}
+          {status.overdue && ` · ${t('admin.backupOverdue')}`}
+        </p>
+      )}
     </div>
   )
 }
@@ -98,6 +116,7 @@ export default function Admin() {
         ))}
       </div>
       <SearchIndex />
+      <Backup />
     </>
   )
 }

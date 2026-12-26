@@ -27,6 +27,7 @@ type Config struct {
 	CookieSecure    bool
 	BaseURL         string
 	OpsEmail        string
+	BackupExpected  bool
 
 	LDAPURL, LDAPBindDN, LDAPBindPassword, LDAPBaseDN, LDAPUserFilter, LDAPLoginAttr string
 	LDAPStartTLS, LDAPAllowPlaintext                                                 bool
@@ -67,6 +68,7 @@ func Load() (Config, error) {
 		CookieSecure:    getBool("OHJ_COOKIE_SECURE", true),
 		BaseURL:         strings.TrimRight(get("OHJ_BASE_URL", "http://localhost:8080"), "/"),
 		OpsEmail:        get("OHJ_OPS_EMAIL", ""),
+		BackupExpected:  getBool("OHJ_BACKUP_EXPECTED", false),
 
 		LDAPURL:            get("OHJ_LDAP_URL", ""),
 		LDAPBindDN:         get("OHJ_LDAP_BIND_DN", ""),

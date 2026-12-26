@@ -154,3 +154,10 @@ kbd { border: 1px solid var(--ohj-border-control); border-radius: var(--ohj-radi
 .tree-cell .cell.editable { cursor: text; }
 .tree-cell .cell-editor { flex: 1; min-width: 0; }
 .tree-cell progress { width: 56px; }
+.card-summary { margin-bottom: 4px; }
+.card-meta { gap: 6px; font-size: 12px; }
+.backlog { display: flex; flex-direction: column; gap: 12px; }
+.backlog .board { flex-direction: column; }
+.backlog .board-col { min-height: 56px; }
+.backlog .board-card { margin-bottom: 4px; display: flex; gap: 12px; align-items: center; padding: 4px 10px; }
+.backlog .card-summary { flex: 1; margin: 0; }

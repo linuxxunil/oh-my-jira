@@ -12,7 +12,10 @@ import IssuePage from './pages/Issue'
 import Members from './pages/Members'
 import Profile from './pages/Profile'
 import Search, { type SearchParams } from './pages/Search'
+import BoardPage from './pages/boards/BoardPage'
+import Boards from './pages/boards/Boards'
 import Structures from './pages/Structures'
+import Versions from './pages/Versions'
 import StructureView from './pages/structure/StructureView'
 import ProjectPage from './pages/Project'
 import Settings from './pages/Settings'
@@ -35,6 +38,9 @@ const router = createRouter({
       page('/admin', Admin),
       page('/admin/workflows', Workflows),
       page('/profile', Profile),
+      page('/boards', Boards),
+      page('/boards/$id', BoardPage),
+      page('/projects/$key/versions', Versions),
       page('/structures', Structures),
       page('/structures/$id', StructureView),
       createRoute({

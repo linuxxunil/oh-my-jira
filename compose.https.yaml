@@ -1,0 +1,20 @@
+# 內建 HTTPS 反向代理。預設用 Caddy 的內部 CA；公司憑證請設 OHJ_TLS_ARGS。
+services:
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      OHJ_DOMAIN: ${OHJ_DOMAIN:?請設定 OHJ_DOMAIN}
+      OHJ_TLS_ARGS: ${OHJ_TLS_ARGS:-internal}
+    ports:
+      - ${OHJ_HTTPS_PORT:-443}:443
+      - ${OHJ_HTTP_PORT:-80}:80
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${OHJ_CERT_DIR:-./deploy/certs}:/certs:ro
+      - caddydata:/data
+    depends_on:
+      api: {condition: service_healthy}
+
+volumes:
+  caddydata:

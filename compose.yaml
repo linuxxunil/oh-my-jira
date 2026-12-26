@@ -1,0 +1,95 @@
+name: oh-my-jira
+
+x-app: &app
+  image: ${OHJ_IMAGE:-oh-my-jira:local}
+  build: .
+  restart: unless-stopped
+  environment: &appenv
+    OHJ_ENV: ${OHJ_ENV:?請設定 OHJ_ENV（dev、uat 或 prod）}
+    OHJ_DATABASE_URL: postgres://ohj:${OHJ_DB_PASSWORD:?}@db:5432/ohj?sslmode=disable
+    OHJ_OPENSEARCH_URL: http://search:9200
+    OHJ_BASE_URL: ${OHJ_BASE_URL:-http://localhost:8080}
+    OHJ_COOKIE_SECURE: ${OHJ_COOKIE_SECURE:-true}
+    OHJ_OPS_EMAIL: ${OHJ_OPS_EMAIL:-}
+    OHJ_LDAP_URL: ${OHJ_LDAP_URL:-}
+    OHJ_LDAP_STARTTLS: ${OHJ_LDAP_STARTTLS:-false}
+    OHJ_LDAP_ALLOW_PLAINTEXT: ${OHJ_LDAP_ALLOW_PLAINTEXT:-false}
+    OHJ_LDAP_BIND_DN: ${OHJ_LDAP_BIND_DN:-}
+    OHJ_LDAP_BIND_PASSWORD: ${OHJ_LDAP_BIND_PASSWORD:-}
+    OHJ_LDAP_BASE_DN: ${OHJ_LDAP_BASE_DN:-}
+    OHJ_SMTP_ADDR: ${OHJ_SMTP_ADDR:-}
+    OHJ_SMTP_FROM: ${OHJ_SMTP_FROM:-oh-my-jira@localhost}
+    OHJ_SMTP_USERNAME: ${OHJ_SMTP_USERNAME:-}
+    OHJ_SMTP_PASSWORD: ${OHJ_SMTP_PASSWORD:-}
+    OHJ_SMTP_ALLOW_PLAINTEXT: ${OHJ_SMTP_ALLOW_PLAINTEXT:-false}
+    OHJ_TOKEN_PUBLIC_KEY: ${OHJ_TOKEN_PUBLIC_KEY:-}
+    OHJ_HQ_BASE_URL: ${OHJ_HQ_BASE_URL:-}
+  volumes:
+    - attachments:/data/attachments
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ohj
+      POSTGRES_DB: ohj
+      POSTGRES_PASSWORD: ${OHJ_DB_PASSWORD:?請設定 OHJ_DB_PASSWORD}
+    command: >
+      postgres -c shared_buffers=${OHJ_PG_SHARED_BUFFERS:-1GB} -c effective_cache_size=${OHJ_PG_CACHE_SIZE:-3GB}
+      -c work_mem=16MB -c random_page_cost=1.1 -c max_connections=100
+    shm_size: 512mb
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ohj -d ohj"]
+      interval: 5s
+      retries: 30
+
+  search:
+    image: opensearchproject/opensearch:3
+    restart: unless-stopped
+    environment:
+      discovery.type: single-node
+      DISABLE_SECURITY_PLUGIN: "true"
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+      OPENSEARCH_JAVA_OPTS: -Xms${OHJ_SEARCH_HEAP:-1g} -Xmx${OHJ_SEARCH_HEAP:-1g}
+    volumes:
+      - searchdata:/usr/share/opensearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:9200/_cluster/health | grep -qE '\"status\":\"(green|yellow)\"'"]
+      interval: 10s
+      retries: 30
+      start_period: 30s
+
+  api:
+    <<: *app
+    depends_on:
+      db: {condition: service_healthy}
+      search: {condition: service_healthy}
+    ports:
+      - ${OHJ_BIND:-127.0.0.1:8080}:8080
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/api", "health"]
+      interval: 5s
+      retries: 30
+
+  worker:
+    <<: *app
+    command: ["/usr/local/bin/worker"]
+    environment:
+      <<: *appenv
+      OHJ_TOKEN_PRIVATE_KEY: ${OHJ_TOKEN_PRIVATE_KEY:-}
+      OHJ_HQ_SERVICE_TOKEN: ${OHJ_HQ_SERVICE_TOKEN:-}
+      OHJ_HQ_SERVICE_TOKEN_EXPIRES: ${OHJ_HQ_SERVICE_TOKEN_EXPIRES:-}
+    depends_on:
+      api: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/worker", "health"]
+      interval: 15s
+      retries: 10
+
+volumes:
+  pgdata:
+  searchdata:
+  attachments:

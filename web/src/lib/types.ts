@@ -20,7 +20,7 @@ export interface CustomField extends Named { type: string; options: Option[] }
 export interface Lookups {
   priorities: Named[]
   resolutions: Named[]
-  statuses: (Named & { category: string })[]
+  statuses: (Named & { category: string; hqId: string | null })[]
   linkTypes: (Named & { outward: string; inward: string })[]
   customFields: CustomField[]
 }
@@ -87,5 +87,22 @@ export interface IssueView {
   parents: Related[]
   children: Related[]
   permissions: string[]
+  transitions: Transition[]
 }
 export interface Change { id: number; actorName: string | null; source: string; at: string; items: { field: string; fromText: string; toText: string }[] }
+export interface Condition { all?: Condition[]; any?: Condition[]; type?: string; roleId?: number; groupId?: number; permission?: string }
+export interface Transition {
+  id: string
+  name: string
+  from: number[]
+  to: number
+  condition?: Condition
+  screen?: { field: string; required?: boolean }[]
+  validators?: { type: string; field?: string }[]
+  postFunctions?: { type: string; resolutionId?: number; field?: string; value?: unknown }[]
+  hqId?: string
+  evidence?: string
+  unverified?: boolean
+}
+export interface Definition { statuses: number[]; initial: number; transitions: Transition[]; unverifiedStatuses?: number[] }
+export interface Workflow { id: number; name: string; definition: Definition; draft: Definition | null }

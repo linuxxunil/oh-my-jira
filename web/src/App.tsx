@@ -13,6 +13,7 @@ import Members from './pages/Members'
 import Profile from './pages/Profile'
 import ProjectPage from './pages/Project'
 import Settings from './pages/Settings'
+import Workflows from './pages/Workflows'
 
 const Spike = lazy(() => import('./pages/Spike'))
 
@@ -29,6 +30,7 @@ const router = createRouter({
       page('/projects/$key/settings', Settings),
       page('/browse/$key', IssuePage),
       page('/admin', Admin),
+      page('/admin/workflows', Workflows),
       page('/profile', Profile),
     ]),
     createRoute({ getParentRoute: () => root, path: '/_spike', component: () => <Spike /> }),

@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from '@tanstack/react-router'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { CreateIssueModal } from '../components/CreateIssueModal'
+import { TransitionButtons } from '../components/TransitionButtons'
 import { UserSelect } from '../components/UserSelect'
 import { Wiki } from '../components/Wiki'
 import { WikiEditor } from '../components/WikiEditor'
@@ -245,6 +246,7 @@ export default function IssuePage() {
         <h2>{issue.summary}</h2>
         <div className="row">
           <StatusTag issue={issue} />
+          <TransitionButtons issue={issue} transitions={view.transitions} />
           {can('edit') && <Button onClick={() => setEditing(true)}>{t('issue.edit')}</Button>}
           {can('assign') && <Button onClick={() => setAssigning(true)}>{t('issue.assign')}</Button>}
           {can('assign') && issue.assigneeId !== me?.id && <Button onClick={() => assign(me!.id)}>{t('issue.assignToMe')}</Button>}

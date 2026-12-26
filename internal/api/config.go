@@ -21,9 +21,10 @@ type named struct {
 }
 
 type statusDTO struct {
-	ID       int64  `json:"id"`
-	Name     string `json:"name"`
-	Category string `json:"category"`
+	ID       int64   `json:"id"`
+	Name     string  `json:"name"`
+	Category string  `json:"category"`
+	HQID     *string `json:"hqId"`
 }
 
 type linkTypeDTO struct {
@@ -54,7 +55,7 @@ func (s *server) lookups(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	statuses, err := list[statusDTO](s, r, `SELECT id, name, category FROM statuses ORDER BY id`)
+	statuses, err := list[statusDTO](s, r, `SELECT id, name, category, hq_id FROM statuses ORDER BY id`)
 	if err != nil {
 		return err
 	}

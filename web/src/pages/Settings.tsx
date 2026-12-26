@@ -6,7 +6,7 @@ import { fieldLabel } from '../components/FieldInput'
 import { useT } from '../i18n'
 import { api } from '../lib/api'
 import { useAction, useLookups, useMe, useProjectConfig, useProjects } from '../lib/hooks'
-import type { ScreenField } from '../lib/types'
+import type { ScreenField, Workflow } from '../lib/types'
 
 const systemFields = ['summary', 'description', 'environment', 'priorityId', 'assigneeId', 'reporterId', 'labels', 'componentIds',
   'fixVersionIds', 'affectedVersionIds', 'duedate', 'originalEstimate', 'remainingEstimate', 'epicId', 'parentLinkId']
@@ -83,6 +83,34 @@ function CustomFields() {
   )
 }
 
+function WorkflowScheme({ projectKey }: { projectKey: string }) {
+  const { t } = useT()
+  const act = useAction()
+  const config = useProjectConfig(projectKey).data
+  const workflows = useQuery({ queryKey: ['workflows'], queryFn: () => api<Workflow[]>('/workflows') }).data
+  const schemes = useQuery({ queryKey: ['schemes', projectKey], queryFn: () => api<{ typeId: number | null; workflowId: number }[]>(`/projects/${projectKey}/workflows`) }).data
+  const rows = [{ id: null as number | null, name: t('settings.allTypes') }, ...(config?.types ?? [])]
+  return (
+    <div className="card">
+      <h3>{t('nav.workflows')}</h3>
+      <table className="grid">
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.id ?? 0}>
+              <td>{row.name}</td>
+              <td>
+                <Select aria-label={`${t('nav.workflows')} ${row.name}`} style={{ width: 240 }} value={schemes?.find((s) => s.typeId === row.id)?.workflowId ?? 0}
+                  optionList={[{ value: 0, label: t('settings.inherit') }, ...(workflows?.map((w) => ({ value: w.id, label: w.name })) ?? [])]}
+                  onChange={(v) => act(() => api(`/projects/${projectKey}/workflows`, { method: 'PUT', body: { typeId: row.id, workflowId: v } }), ['schemes', projectKey], ['issue'])} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
 export default function Settings() {
   const { t } = useT()
   const { key } = useParams({ strict: false }) as { key: string }
@@ -112,6 +140,7 @@ export default function Settings() {
           <Button onClick={async () => { if (await act(() => api(`/projects/${key}/versions`, { body: version }), ['config', key])) setVersion({ name: '', releaseDate: '' }) }}>{t('common.add')}</Button>
         </div>
       </div>
+      <WorkflowScheme projectKey={key} />
       <Screens projectKey={key} />
       {me?.isAdmin && <CustomFields />}
     </>

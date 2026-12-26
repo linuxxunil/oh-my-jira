@@ -140,3 +140,9 @@ table.grid tbody tr:hover { background: var(--ohj-bg-hover); }
 .chip button { border: 0; background: none; cursor: pointer; color: var(--ohj-text-1); }
 kbd { border: 1px solid var(--ohj-border-control); border-radius: var(--ohj-radius-sm); padding: 0 6px; font-family: inherit; }
 .condition-group { border-left: 2px solid var(--ohj-border-control); padding-left: 10px; display: flex; flex-direction: column; gap: 6px; }
+.search-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 16px; align-items: start; }
+.filter { display: flex; align-items: center; gap: 4px; border-radius: var(--ohj-radius); }
+.filter.active { background: var(--semi-color-primary-light-default); }
+.filter button { border: 0; background: none; cursor: pointer; color: var(--ohj-text-0); font: inherit; padding: 4px; }
+.filter .name { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.filter .star { color: var(--ohj-text-1); }

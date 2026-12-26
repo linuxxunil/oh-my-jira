@@ -11,6 +11,7 @@ import Home from './pages/Home'
 import IssuePage from './pages/Issue'
 import Members from './pages/Members'
 import Profile from './pages/Profile'
+import Search, { type SearchParams } from './pages/Search'
 import ProjectPage from './pages/Project'
 import Settings from './pages/Settings'
 import Workflows from './pages/Workflows'
@@ -32,6 +33,13 @@ const router = createRouter({
       page('/admin', Admin),
       page('/admin/workflows', Workflows),
       page('/profile', Profile),
+      createRoute({
+        getParentRoute: () => shell, path: '/search', component: Search,
+        validateSearch: (s: Record<string, unknown>): SearchParams => ({
+          ...(typeof s.jql === 'string' ? { jql: s.jql } : {}),
+          ...(typeof s.text === 'string' ? { text: s.text } : {}),
+        }),
+      }),
     ]),
     createRoute({ getParentRoute: () => root, path: '/_spike', component: () => <Spike /> }),
   ]),

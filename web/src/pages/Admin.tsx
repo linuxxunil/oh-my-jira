@@ -20,6 +20,28 @@ function HQName({ user }: { user: User }) {
   )
 }
 
+function SearchIndex() {
+  const { t } = useT()
+  const act = useAction()
+  const status = useQuery({
+    queryKey: ['search-status'],
+    queryFn: () => api<{ available: boolean; issues: number; documents: number; pending: number; rebuilding: boolean; lastCheck: string }>('/admin/search'),
+    refetchInterval: 5_000,
+  }).data
+  return (
+    <div className="card">
+      <h3>{t('admin.search')}</h3>
+      {status && (
+        <p>
+          {status.available ? t('admin.searchStatus', { documents: status.documents, issues: status.issues, pending: status.pending }) : t('error.search_unavailable')}
+          {status.lastCheck && <span className="muted"> · {t('admin.lastCheck')} {status.lastCheck}</span>}
+        </p>
+      )}
+      <Button loading={status?.rebuilding} onClick={() => act(() => api('/admin/search/rebuild', { method: 'POST' }), ['search-status'])}>{t('admin.rebuild')}</Button>
+    </div>
+  )
+}
+
 export default function Admin() {
   const { t } = useT()
   const act = useAction()
@@ -75,6 +97,7 @@ export default function Admin() {
           </div>
         ))}
       </div>
+      <SearchIndex />
     </>
   )
 }

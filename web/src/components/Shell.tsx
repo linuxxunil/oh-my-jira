@@ -88,13 +88,16 @@ export function Shell() {
       <nav className="topnav">
         <Link to="/" className="brand">{t('app.name')}</Link>
         <Link to="/" className={path === '/' || path.startsWith('/projects') ? 'navlink active' : 'navlink'}>{t('nav.projects')}</Link>
+        <Link to="/search" className={path === '/search' ? 'navlink active' : 'navlink'}>{t('nav.issues')}</Link>
         {me.data.isAdmin && <Link to="/admin" className={path === '/admin' ? 'navlink active' : 'navlink'}>{t('nav.admin')}</Link>}
         {me.data.isAdmin && <Link to="/admin/workflows" className={path === '/admin/workflows' ? 'navlink active' : 'navlink'}>{t('nav.workflows')}</Link>}
         <Button theme="solid" onClick={() => setCreating(true)}>{t('nav.create')}</Button>
         <div className="spacer" />
         <form onSubmit={(e) => {
           e.preventDefault()
-          if (quick.trim()) navigate({ to: '/browse/$key', params: { key: quick.trim().toUpperCase() } })
+          const q = quick.trim()
+          if (/^[A-Za-z][A-Za-z0-9_]*-L?\d+$/.test(q)) navigate({ to: '/browse/$key', params: { key: q.toUpperCase() } })
+          else if (q) navigate({ to: '/search', search: { text: q } })
           setQuick('')
           search.current?.blur()
         }}>

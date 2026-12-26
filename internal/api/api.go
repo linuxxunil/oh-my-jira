@@ -52,7 +52,8 @@ func New(d Deps) http.Handler {
 			s.routes(r)
 		})
 	})
-	r.Handle("/*", web.Handler())
+	// 只壓縮靜態檔（API 回應含使用者資料，不在此壓縮）
+	r.With(middleware.Compress(5)).Handle("/*", web.Handler())
 	return r
 }
 

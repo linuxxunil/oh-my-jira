@@ -22,6 +22,7 @@ type Config struct {
 	Listen          string
 	OpenSearchURL   string
 	OpenSearchIndex string
+	Timezone        string
 	AttachmentDir   string
 	CookieSecure    bool
 	BaseURL         string
@@ -61,6 +62,7 @@ func Load() (Config, error) {
 		Listen:          get("OHJ_LISTEN", ":8080"),
 		OpenSearchURL:   get("OHJ_OPENSEARCH_URL", ""),
 		OpenSearchIndex: get("OHJ_OPENSEARCH_INDEX", "ohj-issues"),
+		Timezone:        get("OHJ_TIMEZONE", "Asia/Taipei"),
 		AttachmentDir:   get("OHJ_ATTACHMENT_DIR", "./data/attachments"),
 		CookieSecure:    getBool("OHJ_COOKIE_SECURE", true),
 		BaseURL:         strings.TrimRight(get("OHJ_BASE_URL", "http://localhost:8080"), "/"),

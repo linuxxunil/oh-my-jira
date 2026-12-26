@@ -6,6 +6,8 @@ import (
 
 	"github.com/linuxxunil/oh-my-jira/internal/auth"
 	"github.com/linuxxunil/oh-my-jira/internal/issue"
+	"github.com/linuxxunil/oh-my-jira/internal/jql"
+	"github.com/linuxxunil/oh-my-jira/internal/search"
 )
 
 var domainErrors = []struct {
@@ -27,10 +29,15 @@ var domainErrors = []struct {
 	{issue.ErrOwnVote, http.StatusConflict, "cannot_vote_own"},
 	{issue.ErrTooLarge, http.StatusRequestEntityTooLarge, "attachment_too_large"},
 	{issue.ErrEmpty, http.StatusBadRequest, "empty_content"},
+	{search.ErrUnavailable, http.StatusServiceUnavailable, "search_unavailable"},
 	{issue.ErrTransitionUnavailable, http.StatusConflict, "transition_unavailable"},
 }
 
 func mapDomainError(err error) *apiError {
+	var query *jql.Error
+	if errors.As(err, &query) {
+		return errCode(http.StatusBadRequest, query.Code, "detail", query.Detail)
+	}
 	var field *issue.FieldError
 	if errors.As(err, &field) {
 		return errCode(http.StatusBadRequest, field.Code, "field", field.Field)

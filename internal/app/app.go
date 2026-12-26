@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -23,6 +24,7 @@ import (
 	"github.com/linuxxunil/oh-my-jira/internal/jobs"
 	"github.com/linuxxunil/oh-my-jira/internal/mail"
 	"github.com/linuxxunil/oh-my-jira/internal/notify"
+	"github.com/linuxxunil/oh-my-jira/internal/search"
 	"github.com/linuxxunil/oh-my-jira/internal/secret"
 	"github.com/linuxxunil/oh-my-jira/internal/store"
 )
@@ -62,7 +64,7 @@ func (a *App) Handler() (http.Handler, error) {
 	if a.Cfg.TokenPrivateKey != "" {
 		return nil, errors.New("API 不可設定 OHJ_TOKEN_PRIVATE_KEY；私鑰只給 worker")
 	}
-	deps := api.Deps{Cfg: a.Cfg, Pool: a.Pool, Auth: a.Auth, HQ: a.HQ, Issues: a.Issues()}
+	deps := api.Deps{Cfg: a.Cfg, Pool: a.Pool, Auth: a.Auth, HQ: a.HQ, Issues: a.Issues(), Search: a.Search()}
 	if a.Cfg.TokenPublicKey != "" {
 		sealer, err := secret.NewSealer(a.Cfg.TokenPublicKey)
 		if err != nil {
@@ -128,7 +130,7 @@ func (a *App) RunWorker(ctx context.Context) error {
 		}
 		tokens.Opener = opener
 	}
-	jobs.Run(ctx, []jobs.Task{
+	tasks := []jobs.Task{
 		{Name: "heartbeat", Every: 10 * time.Second, Run: a.heartbeat},
 		{Name: "token-reminder", Every: 6 * time.Hour, Run: tokens.Remind},
 		{Name: "token-revalidate", Every: time.Hour, Run: tokens.Revalidate},
@@ -139,7 +141,22 @@ func (a *App) RunWorker(ctx context.Context) error {
 			return notify.SendDue(ctx, a.Pool, a.Mail, a.Cfg.BaseURL)
 		}},
 		{Name: "session-cleanup", Every: time.Hour, Run: func(ctx context.Context) error { return store.New(a.Pool).DeleteExpiredSessions(ctx) }},
-	})
+	}
+	if s := a.Search(); s != nil {
+		tasks = append(tasks,
+			jobs.Task{Name: "search-index", Every: time.Second, Run: quiet(func(ctx context.Context) error { return s.Drain(ctx) })},
+			// 索引遺失（例如還原後）時自動重建
+			jobs.Task{Name: "search-ensure", Every: 30 * time.Second, Run: quiet(s.Ensure)},
+			jobs.Task{Name: "search-rebuild", Every: 10 * time.Second, Run: s.RunRequested},
+			jobs.Task{Name: "search-check", Every: 24 * time.Hour, Run: func(ctx context.Context) error {
+				n, err := s.Check(ctx)
+				if n > 0 {
+					slog.Warn("搜尋索引與資料庫不一致，已排入重新索引", "count", n)
+				}
+				return err
+			}})
+	}
+	jobs.Run(ctx, tasks)
 	return nil
 }
 
@@ -151,4 +168,34 @@ func (a *App) heartbeat(ctx context.Context) error {
 // Issues 回傳 issue 服務。
 func (a *App) Issues() *issue.Service {
 	return &issue.Service{Pool: a.Pool, Files: a.Cfg.AttachmentDir}
+}
+
+// Search 回傳搜尋服務；未設定 OpenSearch 時回傳 nil。
+func (a *App) Search() *search.Service {
+	if a.Cfg.OpenSearchURL == "" {
+		return nil
+	}
+	location, err := time.LoadLocation(a.Cfg.Timezone)
+	if err != nil {
+		slog.Warn("時區無法辨識，改用 UTC", "timezone", a.Cfg.Timezone, "err", err)
+		location = time.UTC
+	}
+	return &search.Service{Pool: a.Pool, URL: a.Cfg.OpenSearchURL, Index: a.Cfg.OpenSearchIndex, Location: location}
+}
+
+// quiet 讓持續故障的高頻工作只在狀態改變時記錄。
+func quiet(run func(context.Context) error) func(context.Context) error {
+	failing := false
+	return func(ctx context.Context) error {
+		err := run(ctx)
+		switch {
+		case err == nil && failing:
+			failing = false
+			slog.Info("搜尋服務恢復")
+		case err != nil && !failing:
+			failing = true
+			return err
+		}
+		return nil
+	}
 }

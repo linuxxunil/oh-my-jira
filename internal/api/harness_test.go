@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,6 +26,7 @@ import (
 	"github.com/linuxxunil/oh-my-jira/internal/config"
 	"github.com/linuxxunil/oh-my-jira/internal/hq"
 	"github.com/linuxxunil/oh-my-jira/internal/issue"
+	"github.com/linuxxunil/oh-my-jira/internal/search"
 	"github.com/linuxxunil/oh-my-jira/internal/secret"
 	"github.com/linuxxunil/oh-my-jira/internal/testdb"
 )
@@ -37,6 +40,7 @@ type env struct {
 	url    string
 	opener *secret.Opener
 	logs   *syncBuffer
+	search *search.Service
 }
 
 type syncBuffer struct {
@@ -111,6 +115,19 @@ func newEnv(t *testing.T, opts ...option) *env {
 	t.Cleanup(func() { slog.SetDefault(previous) })
 	deps := api.Deps{Cfg: config.Config{Env: config.Dev}, Pool: pool, Auth: svc, Sealer: sealer, HQ: hq.New(fakeHQ.URL),
 		Issues: &issue.Service{Pool: pool, Files: t.TempDir()}}
+	var index *search.Service
+	if url := os.Getenv("OHJ_TEST_OPENSEARCH_URL"); url != "" {
+		name := fmt.Sprintf("ohj-test-%d", time.Now().UnixNano())
+		location, _ := time.LoadLocation("Asia/Taipei")
+		index = &search.Service{Pool: pool, URL: url, Index: name, Location: location}
+		t.Cleanup(func() {
+			req, _ := http.NewRequest("DELETE", url+"/"+name+"-*", nil)
+			if res, err := http.DefaultClient.Do(req); err == nil {
+				res.Body.Close()
+			}
+		})
+		deps.Search = index
+	}
 	for _, o := range opts {
 		o(&deps)
 	}
@@ -119,7 +136,7 @@ func newEnv(t *testing.T, opts ...option) *env {
 	if err := svc.CreateLocalAdmin(context.Background(), "rescue", adminPassword); err != nil {
 		t.Fatal(err)
 	}
-	return &env{t: t, pool: pool, auth: svc, url: server.URL, opener: opener, logs: logs}
+	return &env{search: index, t: t, pool: pool, auth: svc, url: server.URL, opener: opener, logs: logs}
 }
 
 type client struct {

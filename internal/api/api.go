@@ -15,6 +15,7 @@ import (
 	"github.com/linuxxunil/oh-my-jira/internal/config"
 	"github.com/linuxxunil/oh-my-jira/internal/hq"
 	"github.com/linuxxunil/oh-my-jira/internal/issue"
+	"github.com/linuxxunil/oh-my-jira/internal/search"
 	"github.com/linuxxunil/oh-my-jira/internal/secret"
 	"github.com/linuxxunil/oh-my-jira/internal/store"
 	"github.com/linuxxunil/oh-my-jira/internal/web"
@@ -27,6 +28,7 @@ type Deps struct {
 	Sealer *secret.Sealer // nil 表示未設定公鑰，不能登錄權杖
 	HQ     *hq.Client     // nil 表示未設定總部網址
 	Issues *issue.Service
+	Search *search.Service
 }
 
 type server struct{ Deps }
@@ -107,6 +109,14 @@ func (s *server) routes(r chi.Router) {
 	r.Delete("/issues/{key}/vote", s.onIssue(s.vote(false)))
 	r.Post("/render", h(s.render))
 
+	r.Post("/search", h(s.searchIssues))
+	r.Get("/filters", h(s.listFilters))
+	r.Post("/filters", h(s.saveFilter))
+	r.Put("/filters/{id}", h(s.saveFilter))
+	r.Delete("/filters/{id}", h(s.deleteFilter))
+	r.Put("/filters/{id}/favourite", h(s.favourite(true)))
+	r.Delete("/filters/{id}/favourite", h(s.favourite(false)))
+
 	r.Get("/issues/{key}/transitions", s.onIssue(s.getTransitions))
 	r.Post("/issues/{key}/transitions", s.onIssue(s.doTransition))
 	r.Get("/projects/{key}/workflows", h(s.getSchemes))
@@ -120,6 +130,8 @@ func (s *server) routes(r chi.Router) {
 
 	r.Route("/admin", func(r chi.Router) {
 		r.Use(requireAdmin)
+		r.Get("/search", h(s.searchStatus))
+		r.Post("/search/rebuild", h(s.rebuildSearch))
 		r.Post("/statuses", h(s.addStatus))
 		r.Post("/workflows", h(s.createWorkflow))
 		r.Put("/workflows/{id}/draft", h(s.saveDraft))

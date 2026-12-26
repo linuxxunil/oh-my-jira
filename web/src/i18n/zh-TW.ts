@@ -1,0 +1,15 @@
+export default {
+  'app.name': 'oh-my-jira',
+  'env.dev': '開發環境',
+  'env.uat': 'UAT 驗收環境',
+  'nav.projects': '專案',
+  'nav.issues': '議題',
+  'nav.boards': '看板',
+  'nav.structure': 'Structure',
+  'nav.create': '建立',
+  'common.save': '儲存',
+  'common.cancel': '取消',
+  'common.loading': '載入中…',
+  'common.none': '無',
+  'error.generic': '發生錯誤：{code}',
+} as const

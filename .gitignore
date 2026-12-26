@@ -1,2 +1,7 @@
 __pycache__/
 hq-reports/
+node_modules/
+data/
+test-results/
+playwright-report/
+.env

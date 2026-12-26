@@ -20,6 +20,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/linuxxunil/oh-my-jira/internal/agile"
 	"github.com/linuxxunil/oh-my-jira/internal/api"
 	"github.com/linuxxunil/oh-my-jira/internal/auth"
 	"github.com/linuxxunil/oh-my-jira/internal/auth/ldaptest"
@@ -130,6 +131,7 @@ func newEnv(t *testing.T, opts ...option) *env {
 		deps.Search = index
 	}
 	deps.Structures = &structure.Service{Pool: pool, Issues: deps.Issues, Search: index}
+	deps.Agile = &agile.Service{Pool: pool, Issues: deps.Issues, Search: index}
 	for _, o := range opts {
 		o(&deps)
 	}

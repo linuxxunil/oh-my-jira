@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/linuxxunil/oh-my-jira/internal/agile"
 	"github.com/linuxxunil/oh-my-jira/internal/auth"
 	"github.com/linuxxunil/oh-my-jira/internal/config"
 	"github.com/linuxxunil/oh-my-jira/internal/hq"
@@ -31,6 +32,7 @@ type Deps struct {
 	Issues     *issue.Service
 	Search     *search.Service
 	Structures *structure.Service
+	Agile      *agile.Service
 }
 
 type server struct{ Deps }
@@ -113,6 +115,20 @@ func (s *server) routes(r chi.Router) {
 	r.Post("/render", h(s.render))
 
 	r.Get("/issue-picker", h(s.pickIssues))
+	r.Get("/boards", h(s.listBoards))
+	r.Post("/boards", h(s.createBoard))
+	r.Get("/boards/{id}", h(s.withID(s.getBoard)))
+	r.Put("/boards/{id}", h(s.withID(s.updateBoard)))
+	r.Delete("/boards/{id}", h(s.withID(s.deleteBoard)))
+	r.Get("/boards/{id}/backlog", h(s.withID(s.getBacklog)))
+	r.Post("/boards/{id}/sprints", h(s.withID(s.createSprint)))
+	r.Put("/sprints/{id}", h(s.withID(s.updateSprint)))
+	r.Delete("/sprints/{id}", h(s.withID(s.deleteSprint)))
+	r.Post("/sprints/{id}/start", h(s.withID(s.startSprint)))
+	r.Post("/sprints/{id}/complete", h(s.withID(s.completeSprint)))
+	r.Put("/issues/{key}/schedule", s.onIssue(s.schedule))
+	r.Get("/projects/{key}/version-progress", h(s.versionProgress))
+	r.Post("/projects/{key}/versions/{id}/release", h(s.releaseVersion))
 	r.Get("/structures", h(s.listStructures))
 	r.Post("/structures", h(s.saveStructure))
 	r.Get("/structures/{id}", h(s.structureRoute(s.getStructure)))

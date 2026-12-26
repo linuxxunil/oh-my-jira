@@ -15,6 +15,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/linuxxunil/oh-my-jira/internal/agile"
 	"github.com/linuxxunil/oh-my-jira/internal/api"
 	"github.com/linuxxunil/oh-my-jira/internal/auth"
 	"github.com/linuxxunil/oh-my-jira/internal/config"
@@ -66,7 +67,8 @@ func (a *App) Handler() (http.Handler, error) {
 		return nil, errors.New("API 不可設定 OHJ_TOKEN_PRIVATE_KEY；私鑰只給 worker")
 	}
 	deps := api.Deps{Cfg: a.Cfg, Pool: a.Pool, Auth: a.Auth, HQ: a.HQ, Issues: a.Issues(), Search: a.Search(),
-		Structures: &structure.Service{Pool: a.Pool, Issues: a.Issues(), Search: a.Search()}}
+		Structures: &structure.Service{Pool: a.Pool, Issues: a.Issues(), Search: a.Search()},
+		Agile:      &agile.Service{Pool: a.Pool, Issues: a.Issues(), Search: a.Search()}}
 	if a.Cfg.TokenPublicKey != "" {
 		sealer, err := secret.NewSealer(a.Cfg.TokenPublicKey)
 		if err != nil {

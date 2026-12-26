@@ -230,6 +230,29 @@ func (c *compiler) clause(cl jql.Clause) (m, error) {
 			}
 			return anys(ids), err
 		})
+	case "sprint":
+		return membership(cl, "sprintId", func(v jql.Value) ([]any, error) {
+			states := map[string]string{"opensprints": "active", "closedsprints": "closed", "futuresprints": "future"}
+			switch {
+			case v.Func != "":
+				state, ok := states[strings.ToLower(v.Func)]
+				if !ok {
+					return nil, unsupported(v.Func + "()")
+				}
+				ids, err := c.ids(v.Func, `SELECT id FROM sprints WHERE state = $1`, state)
+				if unknown, ok := err.(*jql.Error); ok && unknown.Code == "jql_unknown_value" {
+					return []any{}, nil
+				}
+				return anys(ids), err
+			default:
+				n, err := strconv.ParseInt(v.Text, 10, 64)
+				if err != nil {
+					n = 0
+				}
+				ids, err := c.ids(v.Text, `SELECT id FROM sprints WHERE id = $1 OR lower(name) = lower($2)`, n, v.Text)
+				return anys(ids), err
+			}
+		})
 	case "created", "createddate":
 		return c.date(cl, "created", false)
 	case "updated", "updateddate":
@@ -475,7 +498,7 @@ var sortFields = map[string][]string{
 	"key": {"keyPrefix", "keyNum"}, "issuekey": {"keyPrefix", "keyNum"}, "project": {"keyPrefix"}, "priority": {"priorityRank"},
 	"status": {"statusId"}, "type": {"typeId"}, "issuetype": {"typeId"}, "assignee": {"assigneeName"}, "reporter": {"reporterName"},
 	"created": {"created"}, "updated": {"updated"}, "resolved": {"resolved"}, "resolutiondate": {"resolved"},
-	"due": {"due"}, "duedate": {"due"}, "summary": {"summary.sort"},
+	"due": {"due"}, "duedate": {"due"}, "summary": {"summary.sort"}, "rank": {"rank"},
 }
 
 func sorting(order []jql.Order) ([]m, error) {

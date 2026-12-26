@@ -23,11 +23,16 @@ type Page struct {
 
 // Search 執行 JQL。權限在查詢當下帶入，結果只含使用者可瀏覽的專案。
 func (s *Service) Search(ctx context.Context, a issue.Actor, text, cursor string, size int) (Page, error) {
-	page := Page{IDs: []int64{}}
 	q, err := jql.Parse(text)
 	if err != nil {
-		return page, err
+		return Page{IDs: []int64{}}, err
 	}
+	return s.Run(ctx, a, q, cursor, size, nil)
+}
+
+// Run 執行已解析的查詢；within 非 nil 時只在這些 issue 中查詢。
+func (s *Service) Run(ctx context.Context, a issue.Actor, q jql.Query, cursor string, size int, within []int64) (Page, error) {
+	page := Page{IDs: []int64{}}
 	location := s.Location
 	if location == nil {
 		location = time.UTC
@@ -44,6 +49,9 @@ func (s *Service) Search(ctx context.Context, a issue.Actor, text, cursor string
 	filters := []m{where}
 	if ids, admin := a.Perms.Projects(perm.Browse); !admin {
 		filters = append(filters, terms("projectId", ids))
+	}
+	if within != nil {
+		filters = append(filters, terms("id", within))
 	}
 	body := m{"query": all(filters...), "sort": sort, "size": size, "track_total_hits": MaxTotal, "_source": false}
 	if cursor != "" {

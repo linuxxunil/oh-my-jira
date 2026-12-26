@@ -27,10 +27,11 @@
 | `created`、`updated`、`resolved` | = != > >= < <= is | |
 | `due`、`duedate` | = != > >= < <= is | 只比日期 |
 | `summary`、`description`、`environment`、`comment`、`text` | ~ !~ | `text` 含上述全部與自訂文字欄位 |
+| `sprint` | = != in not in is | 名稱、ID 或 `openSprints()`、`closedSprints()`、`futureSprints()` |
 | `parent`、`"Epic Link"`、`"Parent Link"` | = != in not in is | 值為 issue 編號 |
 | 自訂欄位 | 依類型 | 用欄位名稱或 `cf[編號]` |
 
-排序欄位：`key` `project` `priority` `status` `type` `assignee` `reporter` `created` `updated` `resolved` `due` `summary`。未指定時為 `created DESC`。
+排序欄位：`rank` `key` `project` `priority` `status` `type` `assignee` `reporter` `created` `updated` `resolved` `due` `summary`。未指定時為 `created DESC`。
 
 ## 文字比對
 

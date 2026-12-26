@@ -3,7 +3,9 @@ package api
 import (
 	"errors"
 	"net/http"
+	"strconv"
 
+	"github.com/linuxxunil/oh-my-jira/internal/agile"
 	"github.com/linuxxunil/oh-my-jira/internal/auth"
 	"github.com/linuxxunil/oh-my-jira/internal/issue"
 	"github.com/linuxxunil/oh-my-jira/internal/jql"
@@ -35,6 +37,20 @@ var domainErrors = []struct {
 }
 
 func mapDomainError(err error) *apiError {
+	var board *agile.Error
+	if errors.As(err, &board) {
+		switch board {
+		case agile.ErrNotFound:
+			return errNotFound
+		case agile.ErrForbidden:
+			return errForbidden
+		}
+		status := http.StatusBadRequest
+		if board.Count > 0 {
+			status = http.StatusConflict
+		}
+		return errCode(status, board.Code, "count", strconv.Itoa(board.Count))
+	}
 	var tree *structure.Error
 	if errors.As(err, &tree) {
 		switch tree {

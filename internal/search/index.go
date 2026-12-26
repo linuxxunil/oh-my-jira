@@ -39,10 +39,10 @@ func indexDefinition() map[string]any {
 	field := func(t string) map[string]any { return map[string]any{"type": t} }
 	props := map[string]any{}
 	for _, f := range []string{"id", "projectId", "typeId", "statusId", "resolutionId", "priorityId", "assigneeId", "reporterId", "creatorId",
-		"parentId", "epicId", "parentLinkId", "componentIds", "fixVersionIds", "affectedVersionIds", "keyNum", "originalEstimate", "remainingEstimate", "timeSpent"} {
+		"parentId", "epicId", "parentLinkId", "sprintId", "componentIds", "fixVersionIds", "affectedVersionIds", "keyNum", "originalEstimate", "remainingEstimate", "timeSpent"} {
 		props[f] = field("long")
 	}
-	for _, f := range []string{"keys", "keyPrefix", "assigneeName", "reporterName"} {
+	for _, f := range []string{"keys", "keyPrefix", "assigneeName", "reporterName", "rank"} {
 		props[f] = field("keyword")
 	}
 	for _, f := range []string{"created", "updated", "resolved", "due"} {
@@ -112,6 +112,10 @@ func documents(ctx context.Context, db store.DBTX, ids []int64) ([]issue.Issue, 
 	if err != nil {
 		return nil, nil, err
 	}
+	sprints, err := intMap(ctx, db, fmt.Sprintf(`SELECT id, sprint_id FROM issues WHERE sprint_id IS NOT NULL AND id IN (%s)`, joinIDs(ids)))
+	if err != nil {
+		return nil, nil, err
+	}
 	types := map[string]string{}
 	rows, err := db.Query(ctx, `SELECT id::text, type FROM custom_fields`)
 	if err != nil {
@@ -136,7 +140,10 @@ func documents(ctx context.Context, db store.DBTX, ids []int64) ([]issue.Issue, 
 			"id": i.ID, "projectId": i.ProjectID, "typeId": i.TypeID, "statusId": i.StatusID, "keys": keys, "keyPrefix": prefix, "keyNum": num,
 			"summary": i.Summary, "description": i.Description, "environment": i.Environment, "comments": comments[i.ID],
 			"labels": i.Labels, "componentIds": i.ComponentIDs, "fixVersionIds": i.FixVersionIDs, "affectedVersionIds": i.AffectedVersionIDs,
-			"created": i.CreatedAt, "updated": i.UpdatedAt, "voided": i.Voided, "timeSpent": i.TimeSpent,
+			"created": i.CreatedAt, "updated": i.UpdatedAt, "voided": i.Voided, "timeSpent": i.TimeSpent, "rank": i.Rank,
+		}
+		if sprint, ok := sprints[i.ID]; ok {
+			d["sprintId"] = sprint
 		}
 		set := func(k string, v any, present bool) {
 			if present {
@@ -529,4 +536,15 @@ func (s *Service) RunRequested(ctx context.Context) error {
 	}
 	_, err = s.Pool.Exec(ctx, `DELETE FROM app_state WHERE key='search_rebuild_requested'`)
 	return err
+}
+
+// joinIDs 組成 SQL 的 ID 清單（僅數字）。
+func joinIDs(ids []int64) string {
+	var b strings.Builder
+	b.WriteString("0")
+	for _, id := range ids {
+		b.WriteByte(',')
+		b.WriteString(strconv.FormatInt(id, 10))
+	}
+	return b.String()
 }

@@ -56,7 +56,7 @@ func (s *server) getIssue(w http.ResponseWriter, r *http.Request) error {
 	ids, all := currentPerms(r).Projects("browse")
 	related := func(query string) ([]ref, error) {
 		return list[ref](s, r, `WITH me AS (SELECT * FROM issues WHERE id=$1)
-			SELECT o.key, o.summary, t.kind, st.name, x.relation, o.ref_only, o.restricted FROM (`+query+`) x
+			SELECT o.key, CASE WHEN o.restricted THEN '' ELSE o.summary END, t.kind, st.name, x.relation, o.ref_only, o.restricted FROM (`+query+`) x
 			JOIN issues o ON o.id=x.id JOIN issue_types t ON t.id=o.type_id JOIN statuses st ON st.id=o.status_id
 			WHERE $3 OR o.project_id = ANY($2) OR o.ref_only ORDER BY x.relation, o.key`, i.ID, ids, all)
 	}

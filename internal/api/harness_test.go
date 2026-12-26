@@ -28,6 +28,7 @@ import (
 	"github.com/linuxxunil/oh-my-jira/internal/issue"
 	"github.com/linuxxunil/oh-my-jira/internal/search"
 	"github.com/linuxxunil/oh-my-jira/internal/secret"
+	"github.com/linuxxunil/oh-my-jira/internal/structure"
 	"github.com/linuxxunil/oh-my-jira/internal/testdb"
 )
 
@@ -128,6 +129,7 @@ func newEnv(t *testing.T, opts ...option) *env {
 		})
 		deps.Search = index
 	}
+	deps.Structures = &structure.Service{Pool: pool, Issues: deps.Issues, Search: index}
 	for _, o := range opts {
 		o(&deps)
 	}

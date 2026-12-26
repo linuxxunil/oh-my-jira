@@ -8,6 +8,7 @@ import (
 	"github.com/linuxxunil/oh-my-jira/internal/issue"
 	"github.com/linuxxunil/oh-my-jira/internal/jql"
 	"github.com/linuxxunil/oh-my-jira/internal/search"
+	"github.com/linuxxunil/oh-my-jira/internal/structure"
 )
 
 var domainErrors = []struct {
@@ -34,6 +35,16 @@ var domainErrors = []struct {
 }
 
 func mapDomainError(err error) *apiError {
+	var tree *structure.Error
+	if errors.As(err, &tree) {
+		switch tree {
+		case structure.ErrNotFound:
+			return errNotFound
+		case structure.ErrForbidden:
+			return errForbidden
+		}
+		return errCode(http.StatusBadRequest, tree.Code)
+	}
 	var query *jql.Error
 	if errors.As(err, &query) {
 		return errCode(http.StatusBadRequest, query.Code, "detail", query.Detail)

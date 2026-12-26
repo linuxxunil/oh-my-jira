@@ -18,17 +18,19 @@ import (
 	"github.com/linuxxunil/oh-my-jira/internal/search"
 	"github.com/linuxxunil/oh-my-jira/internal/secret"
 	"github.com/linuxxunil/oh-my-jira/internal/store"
+	"github.com/linuxxunil/oh-my-jira/internal/structure"
 	"github.com/linuxxunil/oh-my-jira/internal/web"
 )
 
 type Deps struct {
-	Cfg    config.Config
-	Pool   *pgxpool.Pool
-	Auth   *auth.Service
-	Sealer *secret.Sealer // nil 表示未設定公鑰，不能登錄權杖
-	HQ     *hq.Client     // nil 表示未設定總部網址
-	Issues *issue.Service
-	Search *search.Service
+	Cfg        config.Config
+	Pool       *pgxpool.Pool
+	Auth       *auth.Service
+	Sealer     *secret.Sealer // nil 表示未設定公鑰，不能登錄權杖
+	HQ         *hq.Client     // nil 表示未設定總部網址
+	Issues     *issue.Service
+	Search     *search.Service
+	Structures *structure.Service
 }
 
 type server struct{ Deps }
@@ -110,6 +112,21 @@ func (s *server) routes(r chi.Router) {
 	r.Delete("/issues/{key}/vote", s.onIssue(s.vote(false)))
 	r.Post("/render", h(s.render))
 
+	r.Get("/issue-picker", h(s.pickIssues))
+	r.Get("/structures", h(s.listStructures))
+	r.Post("/structures", h(s.saveStructure))
+	r.Get("/structures/{id}", h(s.structureRoute(s.getStructure)))
+	r.Put("/structures/{id}", h(s.saveStructure))
+	r.Delete("/structures/{id}", h(s.structureRoute(s.deleteStructure)))
+	r.Post("/structures/{id}/nodes", h(s.structureRoute(s.addNode)))
+	r.Put("/structures/{id}/nodes/{nodeId}", h(s.structureRoute(s.editNode)))
+	r.Delete("/structures/{id}/nodes/{nodeId}", h(s.structureRoute(s.removeNode)))
+	r.Post("/structures/{id}/move", h(s.structureRoute(s.moveRow)))
+	r.Get("/structures/{id}/history", h(s.structureRoute(s.structureHistory)))
+	r.Post("/structures/{id}/undo", h(s.structureRoute(s.undoStructure)))
+	r.Get("/structure-views", h(s.listViews))
+	r.Post("/structure-views", h(s.saveView))
+	r.Delete("/structure-views/{id}", h(s.deleteView))
 	r.Post("/search", h(s.searchIssues))
 	r.Get("/filters", h(s.listFilters))
 	r.Post("/filters", h(s.saveFilter))

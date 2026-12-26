@@ -27,6 +27,7 @@ import (
 	"github.com/linuxxunil/oh-my-jira/internal/search"
 	"github.com/linuxxunil/oh-my-jira/internal/secret"
 	"github.com/linuxxunil/oh-my-jira/internal/store"
+	"github.com/linuxxunil/oh-my-jira/internal/structure"
 )
 
 type App struct {
@@ -64,7 +65,8 @@ func (a *App) Handler() (http.Handler, error) {
 	if a.Cfg.TokenPrivateKey != "" {
 		return nil, errors.New("API 不可設定 OHJ_TOKEN_PRIVATE_KEY；私鑰只給 worker")
 	}
-	deps := api.Deps{Cfg: a.Cfg, Pool: a.Pool, Auth: a.Auth, HQ: a.HQ, Issues: a.Issues(), Search: a.Search()}
+	deps := api.Deps{Cfg: a.Cfg, Pool: a.Pool, Auth: a.Auth, HQ: a.HQ, Issues: a.Issues(), Search: a.Search(),
+		Structures: &structure.Service{Pool: a.Pool, Issues: a.Issues(), Search: a.Search()}}
 	if a.Cfg.TokenPublicKey != "" {
 		sealer, err := secret.NewSealer(a.Cfg.TokenPublicKey)
 		if err != nil {

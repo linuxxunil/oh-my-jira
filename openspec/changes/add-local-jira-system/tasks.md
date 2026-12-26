@@ -4,7 +4,7 @@
 
 ## 1. 總部 API 實測
 
-- [ ] 1.1 移入並更新探測腳本（唯讀、寫入兩支），補上標記搜尋與 sprint／排程權限檢查，報告輸出到已忽略的目錄；`python3 -m unittest` 通過
+- [x] 1.1 移入並更新探測腳本（唯讀、寫入兩支），補上標記搜尋與 sprint／排程權限檢查，報告輸出到已忽略的目錄；`python3 -m unittest` 通過
 - [ ] 1.2 使用者在公司電腦執行唯讀探測並提供去識別化報告；確認報告涵蓋版本、權限、欄位、分頁、changelog、受限內容與 Structure 讀取結論
 - [ ] 1.3 依報告修正 specs、design 與模擬總部，`openspec validate add-local-jira-system --strict` 通過
 - [ ] 1.4 取得總部同意與測試專案後執行寫入探測，逐項登記已實測的操作類型，並記錄屬於 design D13 的哪一種結果

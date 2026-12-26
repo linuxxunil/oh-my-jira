@@ -234,3 +234,27 @@ func TestNativeHierarchy(t *testing.T) {
 		t.Fatal(picked)
 	}
 }
+
+func TestStructureTotalsCountOnce(t *testing.T) {
+	e := newEnv(t)
+	amy, _, types, _ := project(e)
+	epic := amy.create(types["Epic"], map[string]any{"summary": "史詩"})
+	story := amy.create(types["Story"], map[string]any{"summary": "故事", "epicId": epic.ID, "remainingEstimate": 3600, "duedate": "2027-02-01"})
+	var st, folder struct{ ID int64 }
+	amy.must("POST", "/api/structures", map[string]any{"name": "彙總"}, &st)
+	base := "/api/structures/" + itoa(st.ID)
+	amy.must("POST", base+"/nodes", map[string]any{"kind": "folder", "title": "全部"}, &folder)
+	// 同一張故事在資料夾下出現兩次：手動放一次、由史詩展開一次
+	for _, key := range []string{epic.Key, story.Key} {
+		amy.must("POST", base+"/nodes", map[string]any{"kind": "issue", "issueKey": key, "parentId": folder.ID}, nil)
+	}
+	amy.must("POST", base+"/nodes", map[string]any{"kind": "extend", "config": map[string]any{"relations": []string{"epic"}}}, nil)
+	var v forestView
+	amy.must("GET", base, nil, &v)
+	if len(v.Forest.Rows) != 4 {
+		t.Fatal(amy.outline(st.ID))
+	}
+	if got := v.Forest.Rows[0].Totals; got.Count != 2 || got.RemainingEstimate != 3600 {
+		t.Fatalf("同一 issue 應只計一次：%+v", got)
+	}
+}

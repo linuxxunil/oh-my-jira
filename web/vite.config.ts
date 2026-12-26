@@ -3,7 +3,7 @@ import { defineConfig } from 'vite'
 
 export default defineConfig({
   plugins: [react()],
-  build: { outDir: '../internal/web/dist', emptyOutDir: false, chunkSizeWarningLimit: 1500 },
+  build: { outDir: '../internal/web/dist', emptyOutDir: true, chunkSizeWarningLimit: 1500 },
   server: { proxy: { '/api': 'http://localhost:8080' } },
   test: { include: ['src/**/*.test.ts'] },
 } as never)

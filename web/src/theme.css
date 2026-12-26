@@ -102,5 +102,40 @@ table.grid tbody tr:hover { background: var(--ohj-bg-hover); }
 .wiki th, .wiki td { border: 1px solid var(--ohj-border-control); padding: 4px 8px; }
 .wiki pre { background: var(--ohj-bg-group); border: 1px solid var(--ohj-border-card); border-radius: var(--ohj-radius); padding: 8px 12px; overflow-x: auto; }
 .wiki blockquote { border-left: 3px solid var(--ohj-border-control); margin: 0 0 8px; padding-left: 12px; color: var(--ohj-text-1); }
-.wiki .wiki-panel { border: 1px solid var(--ohj-border-card); border-radius: var(--ohj-radius); padding: 8px 12px; margin-bottom: 8px; }
+.wiki .panel { border: 1px solid var(--ohj-border-card); border-radius: var(--ohj-radius); padding: 8px 12px; margin-bottom: 8px; }
 .wiki img { max-width: 100%; }
+
+/* 版面元件 */
+.topnav .badge { background: var(--ohj-danger); color: #fff; border-radius: 8px; font-size: 11px; padding: 0 5px; margin-left: 2px; }
+.notifications { width: 340px; max-height: 420px; overflow-y: auto; }
+.notifications .item { display: block; padding: 8px 12px; color: var(--ohj-text-0); border-bottom: 1px solid var(--ohj-border-card); }
+.notifications .item.unread { background: var(--semi-color-primary-light-default); }
+.login { width: 320px; margin: 15vh auto; display: flex; flex-direction: column; gap: 16px; }
+.form-error { color: var(--ohj-danger); }
+.form-item { display: flex; flex-direction: column; gap: 4px; }
+.form-item > span { color: var(--ohj-text-1); font-weight: 500; }
+.required { color: var(--ohj-danger); font-style: normal; }
+.issue-head { margin-bottom: 16px; display: flex; flex-direction: column; gap: 8px; }
+.issue-head h2 { font-size: 20px; }
+.issue-body { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+@media (max-width: 900px) { .issue-body { grid-template-columns: 1fr; } .sidebar { display: none; } }
+.facts { margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.facts > div { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px; align-items: center; }
+.facts dt { color: var(--ohj-text-1); }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+.comment { border-bottom: 1px solid var(--ohj-border-card); padding: 8px 0; margin-bottom: 8px; }
+.comment header { display: flex; gap: 8px; align-items: center; }
+.comment .spacer { flex: 1; }
+.history-value { max-width: 260px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.attachments { list-style: none; margin: 0; padding: 0; }
+.attachments li { display: flex; gap: 8px; align-items: center; padding: 4px 0; }
+.attachments img { width: 64px; height: 48px; object-fit: cover; border-radius: var(--ohj-radius-sm); border: 1px solid var(--ohj-border-card); }
+.wiki-editor .preview { border: 1px solid var(--ohj-border-control); border-radius: var(--ohj-radius); padding: 8px 12px; min-height: 80px; background: #fff; }
+.wiki .wiki-thumb { max-width: 200px; }
+.wiki .mention { color: var(--ohj-primary); }
+.wiki p { margin: 0 0 8px; }
+.group { padding: 8px 0; border-bottom: 1px solid var(--ohj-border-card); }
+.group .row { margin-top: 6px; }
+.chip { display: inline-flex; gap: 4px; align-items: center; background: var(--ohj-bg-hover); border-radius: var(--ohj-radius-sm); padding: 2px 6px; }
+.chip button { border: 0; background: none; cursor: pointer; color: var(--ohj-text-1); }
+kbd { border: 1px solid var(--ohj-border-control); border-radius: var(--ohj-radius-sm); padding: 0 6px; font-family: inherit; }

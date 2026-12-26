@@ -63,6 +63,7 @@ func (s *server) routes(r chi.Router) {
 	r.Delete("/me/hq-token", h(s.deleteToken))
 	r.Get("/users", h(s.searchUsers))
 	r.Get("/roles", h(s.listRoles))
+	r.Get("/groups", h(s.listGroups))
 	r.Get("/projects", h(s.listProjects))
 	r.With(requireAdmin).Post("/projects", h(s.createProject))
 	r.Get("/projects/{key}", h(s.getProject))

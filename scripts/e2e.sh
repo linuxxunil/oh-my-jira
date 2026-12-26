@@ -14,9 +14,10 @@ psql "$ADMIN" -qc 'DROP DATABASE IF EXISTS ohj_e2e WITH (FORCE)' -c 'CREATE DATA
 curl -s -XDELETE "$OHJ_OPENSEARCH_URL/ohj-e2e*" >/dev/null || true
 [ "${SKIP_BUILD:-}" ] || (cd web && npm run build >/dev/null)
 mkdir -p data/bin && go build -o data/bin/ ./cmd/...
-if [ -f scripts/e2e-seed.sh ]; then . scripts/e2e-seed.sh; fi
+LDAP=
+. scripts/e2e-seed.sh
 data/bin/api >data/api-e2e.log 2>&1 & API=$!
 data/bin/worker >data/worker-e2e.log 2>&1 & WORKER=$!
-trap 'kill $API $WORKER 2>/dev/null || true; rm -rf "$OHJ_ATTACHMENT_DIR"' EXIT
+trap 'kill $API $WORKER $LDAP 2>/dev/null || true; rm -rf "$OHJ_ATTACHMENT_DIR"' EXIT
 for _ in $(seq 60); do curl -sf "$OHJ_E2E_URL/healthz" >/dev/null && break; sleep 0.5; done
 (cd web && npx playwright test "$@")

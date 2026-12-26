@@ -4,17 +4,41 @@ import zh_TW from '@douyinfe/semi-ui-19/lib/es/locale/source/zh_TW'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createRootRoute, createRoute, createRouter, Outlet, RouterProvider } from '@tanstack/react-router'
 import { lazy, Suspense } from 'react'
+import { Shell } from './components/Shell'
 import { useT } from './i18n'
+import Admin from './pages/Admin'
+import Home from './pages/Home'
+import IssuePage from './pages/Issue'
+import Members from './pages/Members'
+import Profile from './pages/Profile'
+import ProjectPage from './pages/Project'
+import Settings from './pages/Settings'
 
 const Spike = lazy(() => import('./pages/Spike'))
 
 const root = createRootRoute({ component: () => <Outlet /> })
-const routes = [
-  createRoute({ getParentRoute: () => root, path: '/', component: () => <main className="page">oh-my-jira</main> }),
-  createRoute({ getParentRoute: () => root, path: '/browse/$key', component: () => <main className="page">issue</main> }),
-  createRoute({ getParentRoute: () => root, path: '/_spike', component: () => <Spike /> }),
-]
-const router = createRouter({ routeTree: root.addChildren(routes) })
+const shell = createRoute({ getParentRoute: () => root, id: 'shell', component: Shell })
+const page = <P extends string>(path: P, component: () => React.ReactNode) => createRoute({ getParentRoute: () => shell, path, component })
+
+const router = createRouter({
+  routeTree: root.addChildren([
+    shell.addChildren([
+      page('/', Home),
+      page('/projects/$key', ProjectPage),
+      page('/projects/$key/members', Members),
+      page('/projects/$key/settings', Settings),
+      page('/browse/$key', IssuePage),
+      page('/admin', Admin),
+      page('/profile', Profile),
+    ]),
+    createRoute({ getParentRoute: () => root, path: '/_spike', component: () => <Spike /> }),
+  ]),
+})
+declare module '@tanstack/react-router' {
+  interface Register {
+    router: typeof router
+  }
+}
 const queries = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 5_000 } } })
 
 export default function App() {

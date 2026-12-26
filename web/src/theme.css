@@ -95,8 +95,8 @@ table.grid tbody tr:hover { background: var(--ohj-bg-hover); }
 .tree-row.drop-before { box-shadow: 0 2px 0 var(--ohj-primary) inset; }
 .tree-row.drop-after { box-shadow: 0 -2px 0 var(--ohj-primary) inset; }
 .tree-row.drop-inside { outline: 2px solid var(--ohj-primary); outline-offset: -2px; }
-.tree-cell { padding: 0 8px; overflow: hidden; text-overflow: ellipsis; flex: none; }
-.tree-toggle { width: 16px; display: inline-block; cursor: pointer; color: var(--ohj-text-1); }
+.tree-cell { box-sizing: border-box; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; flex: none; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.tree-toggle { width: 16px; display: inline-block; cursor: pointer; color: var(--ohj-text-1); flex: none; }
 
 .wiki table { border-collapse: collapse; }
 .wiki th, .wiki td { border: 1px solid var(--ohj-border-control); padding: 4px 8px; }
@@ -146,3 +146,11 @@ kbd { border: 1px solid var(--ohj-border-control); border-radius: var(--ohj-radi
 .filter button { border: 0; background: none; cursor: pointer; color: var(--ohj-text-0); font: inherit; padding: 4px; }
 .filter .name { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .filter .star { color: var(--ohj-text-1); }
+.plain { list-style: none; padding: 0; margin: 0; }
+.plain li { padding: 4px 0; }
+.chip { display: inline-flex; border: 1px solid var(--semi-color-border); border-radius: 999px; background: var(--semi-color-bg-1); overflow: hidden; }
+.chip button { border: 0; background: none; cursor: pointer; font: inherit; color: inherit; padding: 2px 8px; }
+.tree-cell .cell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; min-height: 22px; }
+.tree-cell .cell.editable { cursor: text; }
+.tree-cell .cell-editor { flex: 1; min-width: 0; }
+.tree-cell progress { width: 56px; }

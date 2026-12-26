@@ -203,3 +203,34 @@ func TestStructureGenerators(t *testing.T) {
 		t.Fatal(v.Forest.Warnings)
 	}
 }
+
+func TestNativeHierarchy(t *testing.T) {
+	e := newEnv(t)
+	amy, _, types, _ := project(e)
+	epic := amy.create(types["Epic"], map[string]any{"summary": "史詩"})
+	story := amy.create(types["Story"], map[string]any{"summary": "故事", "epicId": epic.ID})
+	sub := amy.create(types["Sub-task"], map[string]any{"summary": "子工作", "parentId": story.ID})
+	top := amy.create(types["Task"], map[string]any{"summary": "上層"})
+	set := func(key, field string, v any) map[string]any {
+		return map[string]any{"changes": map[string]any{field: v}}
+	}
+	amy.must("PATCH", "/api/issues/"+epic.Key, set(epic.Key, "parentLinkId", top.ID), nil)
+
+	var view struct {
+		Parents, Children []struct{ Key, Relation string }
+	}
+	amy.must("GET", "/api/issues/"+epic.Key, nil, &view)
+	if len(view.Parents) != 1 || view.Parents[0].Relation != "parentLink" || len(view.Children) != 1 || view.Children[0].Key != story.Key {
+		t.Fatalf("%+v", view)
+	}
+	// 跨三種關係的循環
+	amy.expect(400, "hierarchy_cycle", "PATCH", "/api/issues/"+top.Key, set(top.Key, "parentLinkId", sub.ID))
+	amy.expect(400, "hierarchy_cycle", "PATCH", "/api/issues/"+story.Key, set(story.Key, "parentLinkId", sub.ID))
+	amy.expect(400, "hierarchy_cycle", "PATCH", "/api/issues/"+epic.Key, set(epic.Key, "parentLinkId", epic.ID))
+
+	var picked []struct{ Key string }
+	amy.must("GET", "/api/issue-picker?q=史&kind=epic", nil, &picked)
+	if len(picked) != 1 || picked[0].Key != epic.Key {
+		t.Fatal(picked)
+	}
+}

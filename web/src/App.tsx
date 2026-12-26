@@ -12,6 +12,8 @@ import IssuePage from './pages/Issue'
 import Members from './pages/Members'
 import Profile from './pages/Profile'
 import Search, { type SearchParams } from './pages/Search'
+import Structures from './pages/Structures'
+import StructureView from './pages/structure/StructureView'
 import ProjectPage from './pages/Project'
 import Settings from './pages/Settings'
 import Workflows from './pages/Workflows'
@@ -33,6 +35,8 @@ const router = createRouter({
       page('/admin', Admin),
       page('/admin/workflows', Workflows),
       page('/profile', Profile),
+      page('/structures', Structures),
+      page('/structures/$id', StructureView),
       createRoute({
         getParentRoute: () => shell, path: '/search', component: Search,
         validateSearch: (s: Record<string, unknown>): SearchParams => ({

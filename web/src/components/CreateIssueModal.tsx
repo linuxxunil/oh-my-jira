@@ -13,9 +13,11 @@ interface Props {
   projectKey?: string
   /** 建立子任務時的父 issue。 */
   parent?: { id: number; key: string }
+  /** 有提供時留在原畫面，不跳到新議題。 */
+  onCreated?: (issue: Issue) => void
 }
 
-export function CreateIssueModal({ onClose, projectKey, parent }: Props) {
+export function CreateIssueModal({ onClose, projectKey, parent, onCreated }: Props) {
   const { t } = useT()
   const navigate = useNavigate()
   const projects = (useProjects().data ?? []).filter((p) => p.permissions.includes('create'))
@@ -41,7 +43,8 @@ export function CreateIssueModal({ onClose, projectKey, parent }: Props) {
       const issue = await api<Issue>('/issues', { body: { projectKey: project, typeId, fields: body } })
       Toast.success(t('issue.created', { key: issue.key }))
       onClose()
-      navigate({ to: '/browse/$key', params: { key: issue.key } })
+      if (onCreated) onCreated(issue)
+      else navigate({ to: '/browse/$key', params: { key: issue.key } })
     } catch (e) {
       showError(e)
     } finally {

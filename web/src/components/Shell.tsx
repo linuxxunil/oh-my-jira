@@ -89,6 +89,7 @@ export function Shell() {
         <Link to="/" className="brand">{t('app.name')}</Link>
         <Link to="/" className={path === '/' || path.startsWith('/projects') ? 'navlink active' : 'navlink'}>{t('nav.projects')}</Link>
         <Link to="/search" className={path === '/search' ? 'navlink active' : 'navlink'}>{t('nav.issues')}</Link>
+        <Link to="/structures" className={path.startsWith('/structures') ? 'navlink active' : 'navlink'}>{t('nav.structures')}</Link>
         {me.data.isAdmin && <Link to="/admin" className={path === '/admin' ? 'navlink active' : 'navlink'}>{t('nav.admin')}</Link>}
         {me.data.isAdmin && <Link to="/admin/workflows" className={path === '/admin/workflows' ? 'navlink active' : 'navlink'}>{t('nav.workflows')}</Link>}
         <Button theme="solid" onClick={() => setCreating(true)}>{t('nav.create')}</Button>

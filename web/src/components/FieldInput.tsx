@@ -2,6 +2,7 @@ import { Input, InputNumber, Select, TagInput } from '@douyinfe/semi-ui-19'
 import { translate } from '../i18n'
 import { formatDuration, parseDuration } from '../lib/duration'
 import type { CustomField, Lookups, ProjectConfig } from '../lib/types'
+import { IssuePicker } from './IssuePicker'
 import { UserSelect } from './UserSelect'
 import { WikiEditor } from './WikiEditor'
 import { useState } from 'react'
@@ -73,6 +74,9 @@ export function FieldInput({ field, value, onChange, config, lookups, issueKey, 
     }
   }
   switch (field) {
+    case 'epicId': return <IssuePicker label={label} kind="epic" value={value as number} onChange={onChange} />
+    case 'parentLinkId':
+    case 'parentId': return <IssuePicker label={label} value={value as number} onChange={onChange} />
     case 'summary': return text()
     case 'description':
     case 'environment': return wiki()

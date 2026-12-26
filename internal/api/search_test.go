@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"encoding/csv"
 	"net/http"
 	"slices"
 	"strings"
@@ -272,4 +273,54 @@ func TestFilters(t *testing.T) {
 	bob.must("PUT", "/api/filters/"+itoa(filter.ID)+"/favourite", nil, nil)
 	bob.expect(404, "not_found", "DELETE", "/api/filters/"+itoa(filter.ID), nil)
 	amy.must("DELETE", "/api/filters/"+itoa(filter.ID), nil, nil)
+}
+
+func TestBulkAndExport(t *testing.T) {
+	e := withSearch(t)
+	amy, bob, types, ids := project(e)
+	admin := e.admin()
+	a := amy.create(types["Task"], map[string]any{"summary": "=HYPERLINK(\"x\")", "labels": []string{"old"}})
+	b := amy.create(types["Task"], map[string]any{"summary": "含,逗號"})
+	admin.must("POST", "/api/projects", map[string]any{"key": "SEC", "name": "機密"}, nil)
+	var cfg struct{ Types []struct{ ID int64 } }
+	admin.must("GET", "/api/projects/SEC/config", nil, &cfg)
+	var hidden issueJSON
+	admin.must("POST", "/api/issues", map[string]any{"projectKey": "SEC", "typeId": cfg.Types[2].ID, "fields": map[string]any{"summary": "秘密"}}, &hidden)
+
+	type result struct {
+		Succeeded []string
+		Failed    []struct{ Key, Code string }
+	}
+	var r result
+	amy.must("POST", "/api/bulk", map[string]any{"keys": []string{a.Key, b.Key, hidden.Key}, "addLabels": []string{"batch"}, "changes": map[string]any{"assigneeId": ids["bob"]}}, &r)
+	if !slices.Equal(r.Succeeded, []string{a.Key, b.Key}) || len(r.Failed) != 1 || r.Failed[0].Code != "not_found" {
+		t.Fatalf("%+v", r)
+	}
+	var view struct{ Issue struct{ Labels []string } }
+	bob.must("GET", "/api/issues/"+a.Key, nil, &view)
+	if !slices.Equal(view.Issue.Labels, []string{"batch", "old"}) {
+		t.Fatal(view.Issue.Labels)
+	}
+	// 批次轉換：不能轉換的逐筆回報
+	amy.must("POST", "/api/issues/"+a.Key+"/transitions", map[string]any{"transitionId": "done", "fields": map[string]any{}}, nil)
+	amy.must("POST", "/api/bulk", map[string]any{"keys": []string{a.Key, b.Key}, "toStatus": 2}, &r)
+	if !slices.Equal(r.Succeeded, []string{b.Key}) || len(r.Failed) != 1 || r.Failed[0].Code != "transition_unavailable" {
+		t.Fatalf("%+v", r)
+	}
+
+	e.index()
+	status, body := amy.do("GET", "/api/search/export?jql=ORDER+BY+key", nil)
+	if status != 200 {
+		t.Fatal(status, body)
+	}
+	rows, err := csv.NewReader(strings.NewReader(strings.TrimPrefix(body, "\uFEFF"))).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 3 || rows[1][2] != `'=HYPERLINK("x")` || rows[2][2] != "含,逗號" {
+		t.Fatalf("%q", rows)
+	}
+	if strings.Contains(body, "秘密") {
+		t.Fatal("匯出洩漏無權限議題")
+	}
 }

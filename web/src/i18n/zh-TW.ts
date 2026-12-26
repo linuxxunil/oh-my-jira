@@ -447,4 +447,12 @@ export default {
   'error.status_in_two_columns': '一個狀態只能放在一欄',
   'error.version_unfinished': '還有 {count} 張未完成的議題',
   'field.sprint': 'Sprint',
+  'bulk.open': '批次變更（{count}）',
+  'bulk.title': '批次變更 {count} 張議題',
+  'bulk.apply': '套用',
+  'bulk.addLabels': '附加標籤',
+  'bulk.toStatus': '轉換到狀態',
+  'bulk.done': '已更新 {count} 張',
+  'bulk.result': '成功 {ok} 張，失敗 {failed} 筆',
+  'search.export': '匯出 CSV',
 } as const

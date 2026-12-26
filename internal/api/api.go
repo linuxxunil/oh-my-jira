@@ -144,6 +144,8 @@ func (s *server) routes(r chi.Router) {
 	r.Post("/structure-views", h(s.saveView))
 	r.Delete("/structure-views/{id}", h(s.deleteView))
 	r.Post("/search", h(s.searchIssues))
+	r.Get("/search/export", h(s.exportCSV))
+	r.Post("/bulk", h(s.bulkChange))
 	r.Get("/filters", h(s.listFilters))
 	r.Post("/filters", h(s.saveFilter))
 	r.Put("/filters/{id}", h(s.saveFilter))

@@ -33,6 +33,19 @@ test('中文快速搜尋、JQL、錯誤提示與分享篩選器', async ({ page,
   await page.getByRole('button', { name: '收藏 搜尋專案全部' }).click()
   await expect(page.getByRole('button', { name: '收藏 搜尋專案全部' })).toHaveText('★')
 
+  // 批次變更與匯出
+  await page.locator('.semi-table-thead .semi-checkbox').click()
+  await page.getByRole('button', { name: '批次變更（2）' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('textbox', { name: '附加標籤' }).fill('batch')
+  await dialog.getByRole('textbox', { name: '附加標籤' }).press('Enter')
+  await dialog.getByRole('button', { name: '套用' }).click()
+  await expect(dialog).toContainText('成功 2 張，失敗 0 筆')
+  await dialog.getByRole('button', { name: '關閉' }).last().click()
+  const download = page.waitForEvent('download')
+  await page.getByRole('link', { name: '匯出 CSV' }).click()
+  expect((await download).suggestedFilename()).toMatch(/^issues-.*\.csv$/)
+
   const bob = await browser.newPage()
   await login(bob, 'bob', 'bob-pass')
   await bob.goto('/search')

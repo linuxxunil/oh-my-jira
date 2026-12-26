@@ -2,6 +2,7 @@ import { Banner, Button, Checkbox, Input, Modal, Select, Table, Tag, TextArea } 
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
+import { BulkDialog } from '../components/BulkDialog'
 import { UserSelect } from '../components/UserSelect'
 import { useT } from '../i18n'
 import { api, ApiError } from '../lib/api'
@@ -82,6 +83,9 @@ export default function Search() {
   const [draft, setDraft] = useState(params.jql ?? '')
   const [saving, setSaving] = useState(false)
   const [current, setCurrent] = useState<number>()
+  const [chosen, setChosen] = useState<string[]>([])
+  const [bulk, setBulk] = useState(false)
+  useEffect(() => setChosen([]), [params.jql, params.text])
   const jql = params.jql ?? buildJql({ ...emptyBasic, text: params.text ?? '' })
 
   useEffect(() => {
@@ -141,8 +145,15 @@ export default function Search() {
           <Banner type="warning" closeIcon={null} description={errorText(results.error)} />
         ) : (
           <div className="card">
-            <p className="muted" data-testid="total">{first ? t('search.total', { count: first.totalCapped ? `${first.total}+` : first.total }) : t('common.loading')}</p>
-            <Table rowKey="key" pagination={false} size="small" dataSource={rows} empty={t('common.none')} columns={[
+            <div className="row" style={{ justifyContent: 'space-between' }}>
+              <p className="muted" data-testid="total">{first ? t('search.total', { count: first.totalCapped ? `${first.total}+` : first.total }) : t('common.loading')}</p>
+              <div className="row">
+                {chosen.length > 0 && <Button theme="solid" onClick={() => setBulk(true)}>{t('bulk.open', { count: chosen.length })}</Button>}
+                {rows.length > 0 && <a href={`/api/search/export?jql=${encodeURIComponent(jql)}`} download>{t('search.export')}</a>}
+              </div>
+            </div>
+            <Table rowKey="key" pagination={false} size="small" dataSource={rows}
+              rowSelection={{ selectedRowKeys: chosen, onChange: (keys) => setChosen((keys ?? []).map(String)) }} empty={t('common.none')} columns={[
               { title: t('field.key'), dataIndex: 'key', width: 120, render: (key: string) => <Link to="/browse/$key" params={{ key }}>{key}</Link> },
               { title: t('field.summary'), dataIndex: 'summary', render: (v: string, i: Issue) => <>{v}{i.voided && <Tag color="red">{t('issue.voided')}</Tag>}</> },
               { title: t('field.type'), dataIndex: 'typeName', width: 100 },
@@ -155,6 +166,7 @@ export default function Search() {
           </div>
         )}
       </div>
+      {bulk && <BulkDialog keys={chosen} onClose={() => { setBulk(false); setChosen([]); results.refetch() }} />}
       {saving && <SaveFilter jql={jql} existing={selected} onClose={() => setSaving(false)} />}
     </div>
   )

@@ -449,5 +449,13 @@ const en: Record<keyof typeof zh, string> = {
   'error.status_in_two_columns': 'A status can belong to only one column',
   'error.version_unfinished': '{count} unfinished issues',
   'field.sprint': 'Sprint',
+  'bulk.open': 'Bulk change ({count})',
+  'bulk.title': 'Bulk change {count} issues',
+  'bulk.apply': 'Apply',
+  'bulk.addLabels': 'Add labels',
+  'bulk.toStatus': 'Transition to',
+  'bulk.done': '{count} issues updated',
+  'bulk.result': '{ok} succeeded, {failed} failed',
+  'search.export': 'Export CSV',
 }
 export default en

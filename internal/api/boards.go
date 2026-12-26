@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 
 	"github.com/linuxxunil/oh-my-jira/internal/agile"
 	"github.com/linuxxunil/oh-my-jira/internal/issue"
@@ -41,7 +42,13 @@ func (s *server) createBoard(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *server) getBoard(w http.ResponseWriter, r *http.Request, id int64) error {
-	v, err := s.Agile.View(r.Context(), actor(r), id)
+	var quick []int
+	for _, q := range r.URL.Query()["quick"] {
+		if n, err := strconv.Atoi(q); err == nil {
+			quick = append(quick, n)
+		}
+	}
+	v, err := s.Agile.View(r.Context(), actor(r), id, quick)
 	if err != nil {
 		return err
 	}
@@ -49,14 +56,11 @@ func (s *server) getBoard(w http.ResponseWriter, r *http.Request, id int64) erro
 }
 
 func (s *server) updateBoard(w http.ResponseWriter, r *http.Request, id int64) error {
-	var in struct {
-		Name    string
-		Columns []agile.Column
-	}
+	var in agile.UpdateInput
 	if err := readJSON(r, &in); err != nil {
 		return err
 	}
-	return done(w, s.Agile.Update(r.Context(), actor(r), id, in.Name, in.Columns))
+	return done(w, s.Agile.Update(r.Context(), actor(r), id, in))
 }
 
 func (s *server) deleteBoard(w http.ResponseWriter, r *http.Request, id int64) error {
@@ -92,6 +96,14 @@ func (s *server) schedule(w http.ResponseWriter, r *http.Request, i issue.Issue)
 		}
 	}
 	return done(w, s.Issues.Reschedule(r.Context(), actor(r), i.ID, change))
+}
+
+func (s *server) burndown(w http.ResponseWriter, r *http.Request, id int64) error {
+	v, err := s.Agile.Burndown(r.Context(), actor(r), id)
+	if err != nil {
+		return err
+	}
+	return ok(w, v)
 }
 
 func (s *server) createSprint(w http.ResponseWriter, r *http.Request, board int64) error {

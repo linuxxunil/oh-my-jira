@@ -123,6 +123,7 @@ func (s *server) routes(r chi.Router) {
 	r.Get("/boards/{id}/backlog", h(s.withID(s.getBacklog)))
 	r.Post("/boards/{id}/sprints", h(s.withID(s.createSprint)))
 	r.Put("/sprints/{id}", h(s.withID(s.updateSprint)))
+	r.Get("/sprints/{id}/burndown", h(s.withID(s.burndown)))
 	r.Delete("/sprints/{id}", h(s.withID(s.deleteSprint)))
 	r.Post("/sprints/{id}/start", h(s.withID(s.startSprint)))
 	r.Post("/sprints/{id}/complete", h(s.withID(s.completeSprint)))

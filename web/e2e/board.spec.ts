@@ -74,3 +74,44 @@ test('Scrum：backlog 排序、建立並開始 sprint、拖卡轉換、WIP、完
   await page.getByRole('dialog').getByRole('button', { name: '發布' }).click()
   await expect(page.getByRole('row').filter({ hasText: '2.0' })).toContainText('已發布')
 })
+
+test('泳道可收合、快速篩選、burndown', async ({ page }) => {
+  await seedProject(page, 'BRN', '燃盡專案')
+  await admin(page)
+  const config = await api(page, 'GET', '/projects/BRN/config')
+  const type = (name: string) => config.types.find((t: { name: string }) => t.name === name).id
+  const create = (typeName: string, fields: object) => api(page, 'POST', '/issues', { projectKey: 'BRN', typeId: type(typeName), fields })
+  const board = await api(page, 'POST', '/boards', { name: '燃盡看板', type: 'scrum', projectKey: 'BRN' })
+  const sprint = await api(page, 'POST', `/boards/${board.id}/sprints`, {})
+  const epic = await create('Epic', { summary: '金流' })
+  const a = await create('Story', { summary: '付款頁', epicId: epic.id, originalEstimate: 28800 })
+  const b = await create('Story', { summary: '無史詩的事', originalEstimate: 14400 })
+  for (const issue of [a, b]) await api(page, 'PUT', `/issues/${issue.key}/schedule`, { sprint: sprint.id })
+  await api(page, 'POST', `/sprints/${sprint.id}/start`, { endAt: new Date(Date.now() + 7 * 86_400_000).toISOString() })
+  await api(page, 'POST', `/issues/${a.key}/transitions`, { transitionId: 'done', fields: {} })
+  await api(page, 'PUT', `/boards/${board.id}`, {
+    name: '燃盡看板', swimlane: 'epic', quickFilters: [{ name: '未完成', jql: 'resolution is EMPTY' }],
+    columns: [{ name: '做', statusIds: [1, 2] }, { name: '完', statusIds: [3] }],
+  })
+  await page.goto(`/boards/${board.id}`)
+  const lanes = page.getByTestId('lane')
+  await expect(async () => {
+    await page.reload()
+    await expect(lanes).toHaveCount(2, { timeout: 1000 })
+  }).toPass({ timeout: 10_000 })
+  await expect(lanes.first()).toContainText('金流')
+  await expect(lanes.last()).toContainText('未指定')
+  await page.screenshot({ path: '../data/screenshots/swimlanes.png' })
+  await lanes.first().getByRole('button', { name: '金流' }).click()
+  await expect(lanes.first().locator('.card-summary')).toHaveCount(0)
+  await page.getByRole('button', { name: '未完成', exact: true }).click()
+  await expect(lanes).toHaveCount(1)
+
+  await page.getByRole('tab', { name: 'Burndown' }).click()
+  const chart = page.getByRole('img', { name: 'Burndown 圖' })
+  await chart.hover({ position: { x: 100, y: 100 } })
+  await expect(page.locator('.chart-tip')).toBeVisible()
+  await page.getByText('資料表').click()
+  await expect(page.locator('details tbody tr')).toHaveCount(2)
+  await page.screenshot({ path: '../data/screenshots/burndown.png' })
+})

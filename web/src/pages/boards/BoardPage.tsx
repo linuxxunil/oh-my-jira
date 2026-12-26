@@ -9,8 +9,9 @@ import { api } from '../../lib/api'
 import { errorText, formatTime, showError, useAction, useLookups } from '../../lib/hooks'
 import type { Issue, Transition } from '../../lib/types'
 import { BacklogView } from './Backlog'
+import { BurndownView } from './BurndownView'
 import { IssueCard } from './IssueCard'
-import type { Board, BoardView, Column } from './types'
+import type { Board, BoardView, Card, Column } from './types'
 
 function ColumnSettings({ board, onClose }: { board: Board; onClose: () => void }) {
   const { t } = useT()
@@ -19,10 +20,13 @@ function ColumnSettings({ board, onClose }: { board: Board; onClose: () => void 
   const statuses = useLookups().data?.statuses ?? []
   const [name, setName] = useState(board.name)
   const [columns, setColumns] = useState<Column[]>(board.columns)
+  const [swimlane, setSwimlane] = useState(board.swimlane)
+  const [filters, setFilters] = useState(board.quickFilters)
+  const setFilter = (at: number, change: Partial<Board['quickFilters'][number]>) => setFilters(filters.map((f, i) => (i === at ? { ...f, ...change } : f)))
   const update = (at: number, change: Partial<Column>) => setColumns(columns.map((c, i) => (i === at ? { ...c, ...change } : c)))
   return (
     <Modal title={t('board.settings')} visible width={720} onCancel={onClose} okText={t('common.save')} cancelText={t('common.cancel')}
-      onOk={async () => { if (await act(() => api(`/boards/${board.id}`, { method: 'PUT', body: { name, columns } }), ['board'])) onClose() }}>
+      onOk={async () => { if (await act(() => api(`/boards/${board.id}`, { method: 'PUT', body: { name, columns, swimlane, quickFilters: filters } }), ['board'])) onClose() }}>
       <div className="stack">
         <Input aria-label={t('board.name')} value={name} onChange={setName} />
         {columns.map((c, i) => (
@@ -33,6 +37,18 @@ function ColumnSettings({ board, onClose }: { board: Board; onClose: () => void 
             <Button theme="borderless" type="danger" onClick={() => setColumns(columns.filter((_, x) => x !== i))}>{t('common.remove')}</Button>
           </div>
         ))}
+        <label className="row">{t('board.swimlane')}
+          <Select aria-label={t('board.swimlane')} style={{ width: 200 }} value={swimlane} onChange={(v) => setSwimlane(v as Board['swimlane'])}
+            optionList={[{ value: '', label: t('common.none') }, { value: 'epic', label: 'Epic' }, { value: 'assignee', label: t('field.assigneeId') }]} />
+        </label>
+        {filters.map((f, i) => (
+          <div className="row" key={i} data-testid={`quick-setting-${i}`}>
+            <Input aria-label={t('board.filterName')} placeholder={t('board.filterName')} style={{ width: 160 }} value={f.name} onChange={(v) => setFilter(i, { name: v })} />
+            <Input aria-label="JQL" placeholder="JQL" style={{ width: 400 }} value={f.jql} onChange={(v) => setFilter(i, { jql: v })} />
+            <Button theme="borderless" type="danger" onClick={() => setFilters(filters.filter((_, x) => x !== i))}>{t('common.remove')}</Button>
+          </div>
+        ))}
+        <div><Button onClick={() => setFilters([...filters, { name: '', jql: '' }])}>{t('board.addFilter')}</Button></div>
         <div className="row">
           <Button onClick={() => setColumns([...columns, { name: '', statusIds: [], wipLimit: 0 }])}>{t('board.addColumn')}</Button>
           <Button type="danger" onClick={() => Modal.confirm({
@@ -71,10 +87,18 @@ function ActiveBoard({ view, reload }: { view: BoardView; reload: () => Promise<
     }
   })
 
-  const move = async (m: Move) => {
+  const [closed, setClosed] = useState<string[]>([])
+  const laneOf = (c: Card) => (view.board.swimlane === 'epic' ? c.epicId : c.assigneeId)
+  const laneName = (c: Card) => (view.board.swimlane === 'epic' ? c.epicName : c.assigneeName)
+  // 有值的泳道依名稱排列，未指定者放最後
+  const lanes = view.board.swimlane
+    ? [...new Map(cards.map((c) => [laneOf(c), laneName(c)]))].sort(([, a], [, b]) => (a ? (b ? a.localeCompare(b) : -1) : 1))
+    : []
+
+  const move = async (m: Move, shown = columns) => {
     const card = view.cards.find((c) => c.key === m.cardId)!
     const target = view.board.columns[Number(m.toColumn)]
-    const column = columns[Number(m.toColumn)].cards.filter((c) => c.key !== m.cardId)
+    const column = shown[Number(m.toColumn)].cards.filter((c) => c.key !== m.cardId)
     // 放到欄尾時排在該欄最後一張之後
     const rank = () => m.beforeId
       ? api(`/issues/${m.cardId}/schedule`, { method: 'PUT', body: { beforeKey: m.beforeId } })
@@ -113,7 +137,25 @@ function ActiveBoard({ view, reload }: { view: BoardView; reload: () => Promise<
 
   return (
     <>
-      <DragBoard columns={columns} cardId={(c) => c.key} renderCard={(c) => <IssueCard card={c} />} onMove={move} />
+      {!view.board.swimlane && <DragBoard columns={columns} cardId={(c) => c.key} renderCard={(c) => <IssueCard card={c} />} onMove={move} />}
+      {view.board.swimlane && (
+        <>
+          <div className="lane-heads">{columns.map((c) => <div key={c.id}>{c.title}</div>)}</div>
+          {lanes.map(([lane, name]) => {
+            const key = String(lane ?? 'none')
+            const own = columns.map((c) => ({ ...c, cards: c.cards.filter((card) => (laneOf(card) ?? null) === lane) }))
+            const open = !closed.includes(key)
+            return (
+              <section className="lane" key={key} data-testid="lane">
+                <button type="button" aria-expanded={open} onClick={() => setClosed(open ? [...closed, key] : closed.filter((x) => x !== key))}>
+                  {open ? '▾' : '▸'} {name ?? t('board.noLane')} <span className="muted">{own.reduce((n, c) => n + c.cards.length, 0)}</span>
+                </button>
+                {open && <DragBoard scope={`lane-${key}`} columns={own} cardId={(c) => c.key} renderCard={(c) => <IssueCard card={c} />} onMove={(m) => move(m, own)} />}
+              </section>
+            )
+          })}
+        </>
+      )}
       {pending && !chosen && (
         <Modal title={t('board.chooseTransition')} visible footer={null} onCancel={finish}>
           <div className="row">{pending.choices.map((x) => (
@@ -136,7 +178,13 @@ export default function BoardPage() {
   const queries = useQueryClient()
   const [settings, setSettings] = useState(false)
   const [tab, setTab] = useState<string>()
-  const view = useQuery({ queryKey: ['board', id], queryFn: () => api<BoardView>(`/boards/${id}`), refetchInterval: 15_000 })
+  const [quick, setQuick] = useState<number[]>([])
+  const view = useQuery({
+    queryKey: ['board', id, 'view', quick],
+    queryFn: () => api<BoardView>(`/boards/${id}?${quick.map((n) => `quick=${n}`).join('&')}`),
+    refetchInterval: 15_000,
+    placeholderData: (previous) => previous,
+  })
   if (view.error) return <Banner type="warning" closeIcon={null} description={errorText(view.error)} />
   if (!view.data) return <p>{t('common.loading')}</p>
   const { board, sprint } = view.data
@@ -156,8 +204,17 @@ export default function BoardPage() {
           {scrum && sprint && (
             <p><strong>{sprint.name}</strong> <span className="muted">{sprint.goal} {sprint.endAt && t('sprint.ends', { date: formatTime(sprint.endAt) })}</span></p>
           )}
+          {board.quickFilters.length > 0 && (
+            <div className="row" style={{ marginBottom: 8 }}>
+              {board.quickFilters.map((f, i) => (
+                <Button key={i} size="small" theme={quick.includes(i) ? 'solid' : 'light'} aria-pressed={quick.includes(i)}
+                  onClick={() => setQuick(quick.includes(i) ? quick.filter((x) => x !== i) : [...quick, i])}>{f.name}</Button>
+              ))}
+            </div>
+          )}
           {scrum && !sprint ? <p className="muted">{t('sprint.noActive')}</p> : <ActiveBoard view={view.data} reload={reload} />}
         </TabPane>
+        {scrum && <TabPane tab="Burndown" itemKey="burndown"><BurndownView id={id} /></TabPane>}
       </Tabs>
       {settings && <ColumnSettings board={board} onClose={() => setSettings(false)} />}
     </>

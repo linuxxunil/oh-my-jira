@@ -199,3 +199,101 @@ func TestVersionRelease(t *testing.T) {
 	}
 	admin.must("PUT", "/api/projects/ABC/versions/"+itoa(v1.ID), map[string]any{"name": "1.0", "released": true, "archived": true}, nil)
 }
+
+func TestBurndownSwimlanesQuickFilters(t *testing.T) {
+	e := withSearch(t)
+	amy, _, types, ids := project(e)
+	admin := e.admin()
+	var board, sprint struct{ ID int64 }
+	admin.must("POST", "/api/boards", map[string]any{"name": "板", "type": "scrum", "projectKey": "ABC"}, &board)
+	base := "/api/boards/" + itoa(board.ID)
+	admin.must("POST", base+"/sprints", map[string]any{}, &sprint)
+	epic := amy.create(types["Epic"], map[string]any{"summary": "史詩一"})
+	a := amy.create(types["Story"], map[string]any{"summary": "甲", "originalEstimate": 7200, "epicId": epic.ID, "assigneeId": ids["amy"]})
+	b := amy.create(types["Story"], map[string]any{"summary": "乙", "originalEstimate": 3600})
+	c := amy.create(types["Story"], map[string]any{"summary": "中途加入", "originalEstimate": 1800})
+	add := func(key string) {
+		amy.must("PUT", "/api/issues/"+key+"/schedule", map[string]any{"sprint": sprint.ID}, nil)
+	}
+	add(a.Key)
+	add(b.Key)
+	admin.must("POST", "/api/sprints/"+itoa(sprint.ID)+"/start", map[string]any{"endAt": "2030-01-14T00:00:00Z"}, nil)
+
+	type burndown struct {
+		Points []struct {
+			Remaining, Open int
+		}
+	}
+	read := func() [][2]int {
+		var v burndown
+		amy.must("GET", "/api/sprints/"+itoa(sprint.ID)+"/burndown", nil, &v)
+		out := [][2]int{}
+		for _, p := range v.Points {
+			out = append(out, [2]int{p.Remaining, p.Open})
+		}
+		return out
+	}
+	transition := func(key, id string) {
+		amy.must("POST", "/api/issues/"+key+"/transitions", map[string]any{"transitionId": id, "fields": map[string]any{}}, nil)
+	}
+	expect := func(want ...[2]int) {
+		t.Helper()
+		if got := read(); !slices.Equal(got, want) {
+			t.Fatalf("%v，期望 %v", got, want)
+		}
+	}
+	expect([2]int{10800, 2})
+	transition(a.Key, "done")
+	expect([2]int{10800, 2}, [2]int{3600, 1})
+	// 重新開啟、改估計、中途加入：各自在發生時反映，不改寫更早的點
+	var view struct {
+		Transitions []struct {
+			ID string
+			To int64
+		}
+	}
+	amy.must("GET", "/api/issues/"+a.Key, nil, &view)
+	reopened := false
+	for _, tr := range view.Transitions {
+		if tr.To == 1 {
+			transition(a.Key, tr.ID)
+			reopened = true
+			break
+		}
+	}
+	if !reopened {
+		t.Fatalf("沒有重新開啟的轉換：%+v", view.Transitions)
+	}
+	amy.must("PATCH", "/api/issues/"+b.Key, map[string]any{"changes": map[string]any{"remainingEstimate": 1200}}, nil)
+	add(c.Key)
+	amy.must("POST", "/api/issues/"+b.Key+"/worklogs", map[string]any{"timeSpent": "10m"}, nil)
+	expect([2]int{10800, 2}, [2]int{3600, 1}, [2]int{10800, 2}, [2]int{8400, 2}, [2]int{10200, 3}, [2]int{9600, 3})
+
+	// 泳道資料與快速篩選
+	settings := map[string]any{"name": "板", "swimlane": "epic", "quickFilters": []map[string]any{{"name": "我的", "jql": "assignee = currentUser()"}},
+		"columns": []map[string]any{{"name": "做", "statusIds": []int64{1, 2, 3}}}}
+	admin.must("PUT", base, settings, nil)
+	e.index()
+	var v struct {
+		Cards []struct {
+			Key      string
+			EpicName *string
+		}
+	}
+	amy.must("GET", base, nil, &v)
+	if len(v.Cards) != 3 || v.Cards[0].EpicName == nil || *v.Cards[0].EpicName != "史詩一" {
+		t.Fatalf("%+v", v)
+	}
+	amy.must("GET", base+"?quick=0", nil, &v)
+	if len(v.Cards) != 1 || v.Cards[0].Key != a.Key {
+		t.Fatalf("%+v", v)
+	}
+	settings["quickFilters"] = []map[string]any{{"name": "壞", "jql": "nope = 1 AND"}}
+	admin.expect(400, "jql_syntax", "PUT", base, settings)
+
+	// 結束後不再受 issue 移出影響
+	admin.must("POST", "/api/sprints/"+itoa(sprint.ID)+"/complete", map[string]any{"moveTo": "backlog"}, nil)
+	if got := read(); got[len(got)-1] != [2]int{9600, 3} {
+		t.Fatal(got)
+	}
+}

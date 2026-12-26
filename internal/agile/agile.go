@@ -50,6 +50,12 @@ type Column struct {
 	WIPLimit  int     `json:"wipLimit"`
 }
 
+// QuickFilter 是看板上可開關的附加 JQL 條件。
+type QuickFilter struct {
+	Name string `json:"name"`
+	Jql  string `json:"jql"`
+}
+
 type Board struct {
 	ID         int64    `json:"id"`
 	Name       string   `json:"name"`
@@ -60,6 +66,9 @@ type Board struct {
 	Jql        string   `json:"jql"`
 	Columns    []Column `json:"columns"`
 	CanManage  bool     `json:"canManage"`
+	// Swimlane 是 ""、"epic" 或 "assignee"。
+	Swimlane     string        `json:"swimlane"`
+	QuickFilters []QuickFilter `json:"quickFilters"`
 }
 
 type Sprint struct {
@@ -85,14 +94,17 @@ type Card struct {
 	AssigneeName      *string `json:"assigneeName"`
 	RemainingEstimate *int    `json:"remainingEstimate"`
 	SprintID          *int64  `json:"sprintId"`
+	AssigneeID        *int64  `json:"assigneeId"`
+	EpicID            *int64  `json:"epicId"`
+	EpicName          *string `json:"epicName"`
 }
 
-const selectBoard = `SELECT b.id, b.name, b.type, b.project_id, p.key, b.filter_id, f.jql, b.columns
+const selectBoard = `SELECT b.id, b.name, b.type, b.project_id, p.key, b.filter_id, f.jql, b.columns, b.swimlane, b.quick_filters
 	FROM boards b JOIN projects p ON p.id=b.project_id JOIN filters f ON f.id=b.filter_id`
 
 func scanBoard(a issue.Actor, row pgx.Row) (Board, error) {
 	var b Board
-	err := row.Scan(&b.ID, &b.Name, &b.Type, &b.ProjectID, &b.ProjectKey, &b.FilterID, &b.Jql, &b.Columns)
+	err := row.Scan(&b.ID, &b.Name, &b.Type, &b.ProjectID, &b.ProjectKey, &b.FilterID, &b.Jql, &b.Columns, &b.Swimlane, &b.QuickFilters)
 	b.CanManage = a.Perms.Can(b.ProjectID, perm.ManageSprints)
 	return b, err
 }
@@ -185,12 +197,19 @@ func (s *Service) Create(ctx context.Context, a issue.Actor, in CreateInput) (in
 	return id, err
 }
 
-// Update 修改名稱與欄位設定。一個狀態只能屬於一欄。
-func (s *Service) Update(ctx context.Context, a issue.Actor, id int64, name string, columns []Column) error {
+type UpdateInput struct {
+	Name         string        `json:"name"`
+	Columns      []Column      `json:"columns"`
+	Swimlane     string        `json:"swimlane"`
+	QuickFilters []QuickFilter `json:"quickFilters"`
+}
+
+// Update 修改看板設定。一個狀態只能屬於一欄。
+func (s *Service) Update(ctx context.Context, a issue.Actor, id int64, in UpdateInput) error {
 	if _, err := s.Get(ctx, a, id, true); err != nil {
 		return err
 	}
-	name = strings.TrimSpace(name)
+	name, columns := strings.TrimSpace(in.Name), in.Columns
 	if name == "" || len(columns) == 0 || len(columns) > 20 {
 		return &Error{Code: "required"}
 	}
@@ -209,7 +228,25 @@ func (s *Service) Update(ctx context.Context, a issue.Actor, id int64, name stri
 			seen[st] = true
 		}
 	}
-	_, err := s.Pool.Exec(ctx, `UPDATE boards SET name=$2, columns=$3 WHERE id=$1`, id, name, columns)
+	if in.Swimlane != "" && in.Swimlane != "epic" && in.Swimlane != "assignee" {
+		return &Error{Code: "invalid_value"}
+	}
+	if in.QuickFilters == nil {
+		in.QuickFilters = []QuickFilter{}
+	}
+	for _, f := range in.QuickFilters {
+		if strings.TrimSpace(f.Name) == "" || len(in.QuickFilters) > 20 {
+			return &Error{Code: "invalid_value"}
+		}
+		q, err := jql.Parse(f.Jql)
+		if err != nil {
+			return err
+		}
+		if q.Where == nil {
+			return &Error{Code: "invalid_value"}
+		}
+	}
+	_, err := s.Pool.Exec(ctx, `UPDATE boards SET name=$2, columns=$3, swimlane=$4, quick_filters=$5 WHERE id=$1`, id, name, columns, in.Swimlane, in.QuickFilters)
 	return err
 }
 
@@ -260,12 +297,17 @@ func (s *Service) candidates(ctx context.Context, a issue.Actor, b Board, extra 
 }
 
 // cards 由資料庫讀取最新內容（索引只決定有哪些 issue），依排序鍵排列。
-func (s *Service) cards(ctx context.Context, ids []int64) ([]Card, error) {
+func (s *Service) cards(ctx context.Context, a issue.Actor, ids []int64) ([]Card, error) {
+	projects, all := a.Perms.Projects(perm.Browse)
+	if projects == nil {
+		projects = []int64{}
+	}
 	rows, err := s.Pool.Query(ctx, `SELECT i.id, i.key, CASE WHEN i.restricted THEN '' ELSE i.summary END, t.name, i.status_id, st.name, st.category,
-		p.name, u.display_name, i.remaining_estimate, i.sprint_id
+		p.name, u.display_name, i.remaining_estimate, i.sprint_id, i.assignee_id, e.id, CASE WHEN e.restricted THEN e.key ELSE e.summary END
 		FROM issues i JOIN issue_types t ON t.id=i.type_id JOIN statuses st ON st.id=i.status_id
 		LEFT JOIN priorities p ON p.id=i.priority_id LEFT JOIN users u ON u.id=i.assignee_id
-		WHERE i.id = ANY($1) AND NOT i.voided ORDER BY i.rank, i.id`, ids)
+		LEFT JOIN issues e ON e.id=i.epic_id AND NOT e.voided AND ($2 OR e.project_id = ANY($3))
+		WHERE i.id = ANY($1) AND NOT i.voided ORDER BY i.rank, i.id`, ids, all, projects)
 	if err != nil {
 		return nil, err
 	}
@@ -307,13 +349,24 @@ func (s *Service) sprintIssues(ctx context.Context, sprints []Sprint) ([]int64, 
 }
 
 // View 回傳看板目前的卡片：Scrum 為進行中的 sprint，Kanban 為未解決與最近解決者。
-func (s *Service) View(ctx context.Context, a issue.Actor, id int64) (View, error) {
+func (s *Service) View(ctx context.Context, a issue.Actor, id int64, quick []int) (View, error) {
 	v := View{Cards: []Card{}}
 	b, err := s.Get(ctx, a, id, false)
 	if err != nil {
 		return v, err
 	}
 	v.Board = b
+	var extra jql.And
+	for _, n := range quick {
+		if n < 0 || n >= len(b.QuickFilters) {
+			continue
+		}
+		q, err := jql.Parse(b.QuickFilters[n].Jql)
+		if err != nil {
+			return v, err
+		}
+		extra = append(extra, q.Where)
+	}
 	var ids []int64
 	if b.Type == "scrum" {
 		active, err := s.sprints(ctx, b.ID, "active")
@@ -325,13 +378,17 @@ func (s *Service) View(ctx context.Context, a issue.Actor, id int64) (View, erro
 		if err != nil || len(within) == 0 {
 			return v, err
 		}
-		if ids, v.Truncated, err = s.candidates(ctx, a, b, nil, within); err != nil {
+		var where jql.Expr
+		if len(extra) > 0 {
+			where = extra
+		}
+		if ids, v.Truncated, err = s.candidates(ctx, a, b, where, within); err != nil {
 			return v, err
 		}
-	} else if ids, v.Truncated, err = s.candidates(ctx, a, b, recent, nil); err != nil {
+	} else if ids, v.Truncated, err = s.candidates(ctx, a, b, append(extra, recent), nil); err != nil {
 		return v, err
 	}
-	v.Cards, err = s.cards(ctx, ids)
+	v.Cards, err = s.cards(ctx, a, ids)
 	return v, err
 }
 
@@ -374,7 +431,7 @@ func (s *Service) Backlog(ctx context.Context, a issue.Actor, id int64) (Backlog
 		if err != nil {
 			return out, err
 		}
-		if sprintCards, err = s.cards(ctx, ids); err != nil {
+		if sprintCards, err = s.cards(ctx, a, ids); err != nil {
 			return out, err
 		}
 		for _, c := range sprintCards {
@@ -395,7 +452,7 @@ func (s *Service) Backlog(ctx context.Context, a issue.Actor, id int64) (Backlog
 		return out, err
 	}
 	out.Truncated = truncated
-	cards, err := s.cards(ctx, slices.DeleteFunc(ids, func(id int64) bool { return inSprint[id] }))
+	cards, err := s.cards(ctx, a, slices.DeleteFunc(ids, func(id int64) bool { return inSprint[id] }))
 	// 索引可能落後幾秒：是否完成、是否在 sprint 以資料庫為準
 	out.Cards = slices.DeleteFunc(cards, func(c Card) bool {
 		return c.StatusCategory == "done" || c.SprintID != nil && slices.ContainsFunc(open, func(sp Sprint) bool { return sp.ID == *c.SprintID })
@@ -524,13 +581,18 @@ func (s *Service) Complete(ctx context.Context, a issue.Actor, id int64, in Comp
 			target = &n
 		}
 	}
+	// 完成時刻取在移走之前，burndown 才不會把移出算成完成
+	var completed time.Time
+	if err := s.Pool.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&completed); err != nil {
+		return err
+	}
 	// 先移走未完成項目（需逐張有編輯權），全部成功才結束 sprint
 	for _, issueID := range unfinished {
 		if err := s.Issues.Reschedule(ctx, a, issueID, issue.Schedule{SetSprint: true, SprintID: target}); err != nil {
 			return err
 		}
 	}
-	_, err = s.Pool.Exec(ctx, `UPDATE sprints SET state='closed', completed_at=now() WHERE id=$1`, id)
+	_, err = s.Pool.Exec(ctx, `UPDATE sprints SET state='closed', completed_at=$2 WHERE id=$1`, id, completed)
 	return err
 }
 

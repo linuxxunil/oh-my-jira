@@ -161,3 +161,20 @@ kbd { border: 1px solid var(--ohj-border-control); border-radius: var(--ohj-radi
 .backlog .board-col { min-height: 56px; }
 .backlog .board-card { margin-bottom: 4px; display: flex; gap: 12px; align-items: center; padding: 4px 10px; }
 .backlog .card-summary { flex: 1; margin: 0; }
+.burndown { position: relative; margin: 12px 0; }
+.burndown svg { display: block; }
+.burndown text { font-size: 12px; fill: var(--ohj-text-1); }
+.burndown .grid-line { stroke: var(--ohj-border-card); }
+.burndown .series { fill: none; stroke: var(--ohj-primary); stroke-width: 2; }
+.burndown .guide { stroke: #8a8f98; stroke-width: 1.5; stroke-dasharray: 5 4; }
+.burndown .crosshair { stroke: #8a8f98; }
+.burndown .marker { fill: var(--ohj-primary); stroke: #fff; stroke-width: 2; }
+.burndown-legend { gap: 16px; font-size: 12px; }
+.swatch { display: inline-block; width: 16px; height: 0; border-top: 2px solid var(--ohj-primary); vertical-align: middle; margin-right: 6px; }
+.swatch.guide { border-top: 2px dashed #8a8f98; }
+.chart-tip { position: absolute; top: 40px; background: #fff; border: 1px solid var(--ohj-border-card); border-radius: var(--ohj-radius); padding: 6px 10px; pointer-events: none; font-size: 12px; min-width: 160px; }
+.lane-heads { display: flex; gap: 12px; }
+.lane-heads > div { flex: 1; min-width: 220px; padding: 4px 12px; font-weight: 500; }
+.lane > button { background: none; border: 0; padding: 8px 4px 4px; font-weight: 600; cursor: pointer; }
+.lane .board-col > header { display: none; }
+.lane .board-col { min-height: 48px; }

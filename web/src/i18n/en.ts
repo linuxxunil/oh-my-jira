@@ -457,5 +457,17 @@ const en: Record<keyof typeof zh, string> = {
   'bulk.done': '{count} issues updated',
   'bulk.result': '{ok} succeeded, {failed} failed',
   'search.export': 'Export CSV',
+  'board.swimlane': 'Swimlanes',
+  'board.filterName': 'Quick filter name',
+  'board.addFilter': 'Add quick filter',
+  'board.noLane': 'None',
+  'burndown.title': 'Burndown chart',
+  'burndown.actual': 'Remaining',
+  'burndown.ideal': 'Ideal',
+  'burndown.time': 'Time remaining',
+  'burndown.count': 'Open issues',
+  'burndown.at': 'Time',
+  'burndown.table': 'Data table',
+  'burndown.none': 'No started sprint yet',
 }
 export default en

@@ -27,6 +27,7 @@ var domainErrors = []struct {
 	{issue.ErrOwnVote, http.StatusConflict, "cannot_vote_own"},
 	{issue.ErrTooLarge, http.StatusRequestEntityTooLarge, "attachment_too_large"},
 	{issue.ErrEmpty, http.StatusBadRequest, "empty_content"},
+	{issue.ErrTransitionUnavailable, http.StatusConflict, "transition_unavailable"},
 }
 
 func mapDomainError(err error) *apiError {

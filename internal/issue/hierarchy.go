@@ -7,13 +7,13 @@ import (
 
 	"github.com/linuxxunil/oh-my-jira/internal/perm"
 	"github.com/linuxxunil/oh-my-jira/internal/store"
+	"github.com/linuxxunil/oh-my-jira/internal/workflow"
 )
 
-// initialStatus 是新 issue 的起始狀態。
+// initialStatus 是新 issue 的起始狀態（依適用的 workflow）。
 func initialStatus(ctx context.Context, tx pgx.Tx, projectID, typeID int64) (int64, error) {
-	var id int64
-	err := tx.QueryRow(ctx, `SELECT id FROM statuses WHERE category='todo' ORDER BY id LIMIT 1`).Scan(&id)
-	return id, err
+	_, def, err := workflow.For(ctx, tx, projectID, typeID)
+	return def.Initial, err
 }
 
 // checkParent 驗證父子關係：類型相容、有權瀏覽、不形成循環。

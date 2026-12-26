@@ -107,6 +107,12 @@ func (s *server) routes(r chi.Router) {
 	r.Delete("/issues/{key}/vote", s.onIssue(s.vote(false)))
 	r.Post("/render", h(s.render))
 
+	r.Get("/issues/{key}/transitions", s.onIssue(s.getTransitions))
+	r.Post("/issues/{key}/transitions", s.onIssue(s.doTransition))
+	r.Get("/projects/{key}/workflows", h(s.getSchemes))
+	r.Put("/projects/{key}/workflows", h(s.putScheme))
+	r.Get("/workflows", h(s.listWorkflows))
+
 	r.Get("/notifications", h(s.notifications))
 	r.Post("/notifications/read", h(s.readNotifications))
 	r.Get("/me/notify-prefs", h(s.getPrefs))
@@ -114,6 +120,11 @@ func (s *server) routes(r chi.Router) {
 
 	r.Route("/admin", func(r chi.Router) {
 		r.Use(requireAdmin)
+		r.Post("/statuses", h(s.addStatus))
+		r.Post("/workflows", h(s.createWorkflow))
+		r.Put("/workflows/{id}/draft", h(s.saveDraft))
+		r.Delete("/workflows/{id}/draft", h(s.discardDraft))
+		r.Post("/workflows/{id}/publish", h(s.publishWorkflow))
 		r.Get("/users", h(s.adminUsers))
 		r.Post("/users/placeholder", h(s.adminPlaceholder))
 		r.Post("/users/{id}/active", h(s.adminActive))

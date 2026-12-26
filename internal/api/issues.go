@@ -72,7 +72,11 @@ func (s *server) getIssue(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return ok(w, map[string]any{"issue": i, "extras": extras, "parents": parents, "children": children,
+	transitions, err := s.Issues.Transitions(r.Context(), actor(r), i)
+	if err != nil {
+		return err
+	}
+	return ok(w, map[string]any{"transitions": transitions, "issue": i, "extras": extras, "parents": parents, "children": children,
 		"permissions": currentPerms(r).Of(i.ProjectID)})
 }
 

@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
 
 	"github.com/linuxxunil/oh-my-jira/internal/app"
 	"github.com/linuxxunil/oh-my-jira/internal/config"
@@ -43,16 +42,5 @@ func run(args []string) error {
 		return nil
 	}
 	slog.Info("worker 啟動", "env", cfg.Env)
-	tick := time.NewTicker(10 * time.Second)
-	defer tick.Stop()
-	for {
-		if _, err := a.Pool.Exec(ctx, `INSERT INTO worker_heartbeat(id,beat_at) VALUES(1,now()) ON CONFLICT (id) DO UPDATE SET beat_at=now()`); err != nil && ctx.Err() == nil {
-			slog.Error("寫入心跳失敗", "err", err)
-		}
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-tick.C:
-		}
-	}
+	return a.RunWorker(ctx)
 }

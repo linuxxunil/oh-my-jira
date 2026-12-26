@@ -21,6 +21,9 @@ func main() {
 }
 
 func run(args []string) error {
+	if len(args) > 0 && args[0] == "keys" {
+		return app.PrintKeys()
+	}
 	cfg, err := config.Load()
 	if err != nil {
 		return err
@@ -38,7 +41,11 @@ func run(args []string) error {
 	if len(args) > 0 {
 		return a.Command(ctx, args)
 	}
-	srv := &http.Server{Addr: cfg.Listen, Handler: a.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	handler, err := a.Handler()
+	if err != nil {
+		return err
+	}
+	srv := &http.Server{Addr: cfg.Listen, Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()
 		sh, cancel := context.WithTimeout(context.Background(), 20*time.Second)

@@ -2,24 +2,35 @@
 package app
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/linuxxunil/oh-my-jira/internal/api"
+	"github.com/linuxxunil/oh-my-jira/internal/auth"
 	"github.com/linuxxunil/oh-my-jira/internal/config"
 	"github.com/linuxxunil/oh-my-jira/internal/db"
+	"github.com/linuxxunil/oh-my-jira/internal/hq"
+	"github.com/linuxxunil/oh-my-jira/internal/jobs"
+	"github.com/linuxxunil/oh-my-jira/internal/mail"
+	"github.com/linuxxunil/oh-my-jira/internal/secret"
+	"github.com/linuxxunil/oh-my-jira/internal/store"
 )
 
 type App struct {
 	Cfg  config.Config
 	Pool *pgxpool.Pool
+	Auth *auth.Service
+	Mail mail.Sender
+	HQ   *hq.Client
 }
 
 // New 連線資料庫並套用遷移。
@@ -32,18 +43,45 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 		pool.Close()
 		return nil, err
 	}
-	return &App{Cfg: cfg, Pool: pool}, nil
+	a := &App{Cfg: cfg, Pool: pool}
+	a.Auth = &auth.Service{Pool: pool, LDAP: auth.LDAPConfig{URL: cfg.LDAPURL, BindDN: cfg.LDAPBindDN, BindPassword: cfg.LDAPBindPassword,
+		BaseDN: cfg.LDAPBaseDN, UserFilter: cfg.LDAPUserFilter, LoginAttr: cfg.LDAPLoginAttr, StartTLS: cfg.LDAPStartTLS, AllowPlaintext: cfg.LDAPAllowPlaintext}}
+	a.Mail = mail.SMTP{Addr: cfg.SMTPAddr, From: cfg.SMTPFrom, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword, AllowPlaintext: cfg.SMTPAllowPlaintext}
+	if cfg.HQBaseURL != "" {
+		a.HQ = hq.New(cfg.HQBaseURL)
+	}
+	return a, nil
 }
 
 func (a *App) Close() { a.Pool.Close() }
 
-// Handler 回傳 HTTP 入口。
-func (a *App) Handler() http.Handler {
-	return api.New(api.Deps{Cfg: a.Cfg, Pool: a.Pool})
+// Handler 回傳 HTTP 入口。API 行程不得持有權杖私鑰。
+func (a *App) Handler() (http.Handler, error) {
+	if a.Cfg.TokenPrivateKey != "" {
+		return nil, errors.New("API 不可設定 OHJ_TOKEN_PRIVATE_KEY；私鑰只給 worker")
+	}
+	deps := api.Deps{Cfg: a.Cfg, Pool: a.Pool, Auth: a.Auth, HQ: a.HQ}
+	if a.Cfg.TokenPublicKey != "" {
+		sealer, err := secret.NewSealer(a.Cfg.TokenPublicKey)
+		if err != nil {
+			return nil, fmt.Errorf("OHJ_TOKEN_PUBLIC_KEY: %w", err)
+		}
+		deps.Sealer = sealer
+	}
+	return api.New(deps), nil
 }
 
 // Command 執行管理指令。
-func (a *App) Command(_ context.Context, args []string) error {
+func (a *App) Command(ctx context.Context, args []string) error {
+	switch {
+	case args[0] == "create-admin" && len(args) == 2:
+		fmt.Fprint(os.Stderr, "密碼（12～72 位元組）：")
+		line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+		if err != nil && line == "" {
+			return err
+		}
+		return a.Auth.CreateLocalAdmin(ctx, args[1], strings.TrimRight(line, "\r\n"))
+	}
 	return fmt.Errorf("未知的指令 %q", args[0])
 }
 
@@ -66,4 +104,38 @@ func CheckHealth(listen string) error {
 		return errors.New("健康檢查失敗: " + res.Status)
 	}
 	return nil
+}
+
+// PrintKeys 產生一組權杖金鑰。
+func PrintKeys() error {
+	pub, priv, err := secret.GenerateKeys()
+	if err != nil {
+		return err
+	}
+	fmt.Printf("OHJ_TOKEN_PUBLIC_KEY=%s\nOHJ_TOKEN_PRIVATE_KEY=%s\n", pub, priv)
+	return nil
+}
+
+// RunWorker 執行背景工作直到 ctx 結束。只有 worker 持有權杖私鑰。
+func (a *App) RunWorker(ctx context.Context) error {
+	tokens := &jobs.Tokens{Pool: a.Pool, HQ: a.HQ, Mail: a.Mail, OpsEmail: a.Cfg.OpsEmail, ServiceExpires: a.Cfg.HQServiceTokenExpires}
+	if a.Cfg.TokenPrivateKey != "" {
+		opener, err := secret.NewOpener(a.Cfg.TokenPrivateKey)
+		if err != nil {
+			return fmt.Errorf("OHJ_TOKEN_PRIVATE_KEY: %w", err)
+		}
+		tokens.Opener = opener
+	}
+	jobs.Run(ctx, []jobs.Task{
+		{Name: "heartbeat", Every: 10 * time.Second, Run: a.heartbeat},
+		{Name: "token-reminder", Every: 6 * time.Hour, Run: tokens.Remind},
+		{Name: "token-revalidate", Every: time.Hour, Run: tokens.Revalidate},
+		{Name: "session-cleanup", Every: time.Hour, Run: func(ctx context.Context) error { return store.New(a.Pool).DeleteExpiredSessions(ctx) }},
+	})
+	return nil
+}
+
+func (a *App) heartbeat(ctx context.Context) error {
+	_, err := a.Pool.Exec(ctx, `INSERT INTO worker_heartbeat(id,beat_at) VALUES(1,now()) ON CONFLICT (id) DO UPDATE SET beat_at=now()`)
+	return err
 }

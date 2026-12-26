@@ -14,6 +14,7 @@ import (
 	"github.com/linuxxunil/oh-my-jira/internal/auth"
 	"github.com/linuxxunil/oh-my-jira/internal/config"
 	"github.com/linuxxunil/oh-my-jira/internal/hq"
+	"github.com/linuxxunil/oh-my-jira/internal/issue"
 	"github.com/linuxxunil/oh-my-jira/internal/secret"
 	"github.com/linuxxunil/oh-my-jira/internal/store"
 	"github.com/linuxxunil/oh-my-jira/internal/web"
@@ -25,6 +26,7 @@ type Deps struct {
 	Auth   *auth.Service
 	Sealer *secret.Sealer // nil 表示未設定公鑰，不能登錄權杖
 	HQ     *hq.Client     // nil 表示未設定總部網址
+	Issues *issue.Service
 }
 
 type server struct{ Deps }
@@ -67,6 +69,47 @@ func (s *server) routes(r chi.Router) {
 	r.Get("/projects/{key}/actors", h(s.listActors))
 	r.Post("/projects/{key}/actors", h(s.addActor))
 	r.Delete("/projects/{key}/actors/{id}", h(s.removeActor))
+
+	r.Get("/lookups", h(s.lookups))
+	r.Put("/projects/{key}", h(s.updateProject))
+	r.Get("/projects/{key}/config", h(s.projectConfig))
+	r.Post("/projects/{key}/types", h(s.addType))
+	r.Post("/projects/{key}/components", h(s.saveComponent))
+	r.Put("/projects/{key}/components/{id}", h(s.saveComponent))
+	r.Post("/projects/{key}/versions", h(s.saveVersion))
+	r.Put("/projects/{key}/versions/{id}", h(s.saveVersion))
+	r.Get("/projects/{key}/screens", h(s.getScreen))
+	r.Put("/projects/{key}/screens", h(s.putScreen))
+	r.With(requireAdmin).Post("/admin/custom-fields", h(s.addCustomField))
+
+	r.Post("/issues", h(s.createIssue))
+	r.Get("/issues/{key}", h(s.getIssue))
+	r.Patch("/issues/{key}", h(s.updateIssue))
+	r.Delete("/issues/{key}", h(s.deleteIssue))
+	r.Get("/issues/{key}/history", s.onIssue(s.history))
+	r.Post("/issues/{key}/void", s.onIssue(s.voidIssue))
+	r.Post("/issues/{key}/comments", s.onIssue(s.addComment))
+	r.Put("/issues/{key}/comments/{id}", s.onIssue(s.editComment))
+	r.Delete("/issues/{key}/comments/{id}", s.onIssue(s.deleteContent("comment")))
+	r.Post("/issues/{key}/attachments", s.onIssue(s.addAttachment))
+	r.Delete("/issues/{key}/attachments/{id}", s.onIssue(s.deleteContent("attachment")))
+	r.Get("/attachments/{id}", h(s.getAttachment))
+	r.Post("/issues/{key}/worklogs", s.onIssue(s.addWorklog))
+	r.Delete("/issues/{key}/worklogs/{id}", s.onIssue(s.deleteContent("worklog")))
+	r.Post("/issues/{key}/links", s.onIssue(s.addLink))
+	r.Delete("/issues/{key}/links/{id}", s.onIssue(s.deleteContent("link")))
+	r.Post("/issues/{key}/remote-links", s.onIssue(s.addRemoteLink))
+	r.Delete("/issues/{key}/remote-links/{id}", s.onIssue(s.deleteContent("remoteLink")))
+	r.Put("/issues/{key}/watch", s.onIssue(s.watch(true)))
+	r.Delete("/issues/{key}/watch", s.onIssue(s.watch(false)))
+	r.Put("/issues/{key}/vote", s.onIssue(s.vote(true)))
+	r.Delete("/issues/{key}/vote", s.onIssue(s.vote(false)))
+	r.Post("/render", h(s.render))
+
+	r.Get("/notifications", h(s.notifications))
+	r.Post("/notifications/read", h(s.readNotifications))
+	r.Get("/me/notify-prefs", h(s.getPrefs))
+	r.Put("/me/notify-prefs", h(s.putPrefs))
 
 	r.Route("/admin", func(r chi.Router) {
 		r.Use(requireAdmin)

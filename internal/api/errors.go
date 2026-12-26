@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/linuxxunil/oh-my-jira/internal/auth"
+	"github.com/linuxxunil/oh-my-jira/internal/issue"
 )
 
 var domainErrors = []struct {
@@ -19,9 +20,26 @@ var domainErrors = []struct {
 	{auth.ErrLastLocalAdmin, http.StatusConflict, "last_local_admin"},
 	{auth.ErrNameTaken, http.StatusConflict, "name_taken"},
 	{auth.ErrMappingConflict, http.StatusConflict, "mapping_conflict"},
+	{issue.ErrNotFound, http.StatusNotFound, "not_found"},
+	{issue.ErrForbidden, http.StatusForbidden, "forbidden"},
+	{issue.ErrAlreadyInHQ, http.StatusConflict, "already_in_hq"},
+	{issue.ErrReadOnlyIssue, http.StatusConflict, "issue_read_only"},
+	{issue.ErrOwnVote, http.StatusConflict, "cannot_vote_own"},
+	{issue.ErrTooLarge, http.StatusRequestEntityTooLarge, "attachment_too_large"},
+	{issue.ErrEmpty, http.StatusBadRequest, "empty_content"},
 }
 
 func mapDomainError(err error) *apiError {
+	var field *issue.FieldError
+	if errors.As(err, &field) {
+		return errCode(http.StatusBadRequest, field.Code, "field", field.Field)
+	}
+	var conflict *issue.ConflictError
+	if errors.As(err, &conflict) {
+		e := errCode(http.StatusConflict, "edit_conflict")
+		e.Data = conflict.Current
+		return e
+	}
 	for _, d := range domainErrors {
 		if errors.Is(err, d.err) {
 			return errCode(d.status, d.code)

@@ -19,8 +19,10 @@ import (
 	"github.com/linuxxunil/oh-my-jira/internal/config"
 	"github.com/linuxxunil/oh-my-jira/internal/db"
 	"github.com/linuxxunil/oh-my-jira/internal/hq"
+	"github.com/linuxxunil/oh-my-jira/internal/issue"
 	"github.com/linuxxunil/oh-my-jira/internal/jobs"
 	"github.com/linuxxunil/oh-my-jira/internal/mail"
+	"github.com/linuxxunil/oh-my-jira/internal/notify"
 	"github.com/linuxxunil/oh-my-jira/internal/secret"
 	"github.com/linuxxunil/oh-my-jira/internal/store"
 )
@@ -60,7 +62,7 @@ func (a *App) Handler() (http.Handler, error) {
 	if a.Cfg.TokenPrivateKey != "" {
 		return nil, errors.New("API 不可設定 OHJ_TOKEN_PRIVATE_KEY；私鑰只給 worker")
 	}
-	deps := api.Deps{Cfg: a.Cfg, Pool: a.Pool, Auth: a.Auth, HQ: a.HQ}
+	deps := api.Deps{Cfg: a.Cfg, Pool: a.Pool, Auth: a.Auth, HQ: a.HQ, Issues: a.Issues()}
 	if a.Cfg.TokenPublicKey != "" {
 		sealer, err := secret.NewSealer(a.Cfg.TokenPublicKey)
 		if err != nil {
@@ -130,6 +132,12 @@ func (a *App) RunWorker(ctx context.Context) error {
 		{Name: "heartbeat", Every: 10 * time.Second, Run: a.heartbeat},
 		{Name: "token-reminder", Every: 6 * time.Hour, Run: tokens.Remind},
 		{Name: "token-revalidate", Every: time.Hour, Run: tokens.Revalidate},
+		{Name: "mail", Every: 5 * time.Second, Run: func(ctx context.Context) error {
+			if a.Cfg.SMTPAddr == "" {
+				return nil
+			}
+			return notify.SendDue(ctx, a.Pool, a.Mail, a.Cfg.BaseURL)
+		}},
 		{Name: "session-cleanup", Every: time.Hour, Run: func(ctx context.Context) error { return store.New(a.Pool).DeleteExpiredSessions(ctx) }},
 	})
 	return nil
@@ -138,4 +146,9 @@ func (a *App) RunWorker(ctx context.Context) error {
 func (a *App) heartbeat(ctx context.Context) error {
 	_, err := a.Pool.Exec(ctx, `INSERT INTO worker_heartbeat(id,beat_at) VALUES(1,now()) ON CONFLICT (id) DO UPDATE SET beat_at=now()`)
 	return err
+}
+
+// Issues 回傳 issue 服務。
+func (a *App) Issues() *issue.Service {
+	return &issue.Service{Pool: a.Pool, Files: a.Cfg.AttachmentDir}
 }

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -22,6 +23,7 @@ import (
 	"github.com/linuxxunil/oh-my-jira/internal/auth/ldaptest"
 	"github.com/linuxxunil/oh-my-jira/internal/config"
 	"github.com/linuxxunil/oh-my-jira/internal/hq"
+	"github.com/linuxxunil/oh-my-jira/internal/issue"
 	"github.com/linuxxunil/oh-my-jira/internal/secret"
 	"github.com/linuxxunil/oh-my-jira/internal/testdb"
 )
@@ -107,7 +109,8 @@ func newEnv(t *testing.T, opts ...option) *env {
 	previous := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(logs, nil)))
 	t.Cleanup(func() { slog.SetDefault(previous) })
-	deps := api.Deps{Cfg: config.Config{Env: config.Dev}, Pool: pool, Auth: svc, Sealer: sealer, HQ: hq.New(fakeHQ.URL)}
+	deps := api.Deps{Cfg: config.Config{Env: config.Dev}, Pool: pool, Auth: svc, Sealer: sealer, HQ: hq.New(fakeHQ.URL),
+		Issues: &issue.Service{Pool: pool, Files: t.TempDir()}}
 	for _, o := range opts {
 		o(&deps)
 	}
@@ -188,3 +191,7 @@ type idName struct {
 	DisplayName string `json:"displayName"`
 	Kind        string `json:"kind"`
 }
+
+func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+func issueService(e *env) *issue.Service { return &issue.Service{Pool: e.pool} }

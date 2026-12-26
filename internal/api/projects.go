@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/linuxxunil/oh-my-jira/internal/perm"
 	"github.com/linuxxunil/oh-my-jira/internal/store"
@@ -149,6 +150,20 @@ func (s *server) removeActor(w http.ResponseWriter, r *http.Request) error {
 	return noContent(w)
 }
 
+// createProjectRecord 建立專案與預設 issue 類型。
 func (s *server) createProjectRecord(ctx context.Context, in projectInput) (store.Project, error) {
-	return s.q().CreateProject(ctx, store.CreateProjectParams{Key: in.Key, Name: in.Name, Description: in.Description, LeadID: in.LeadID})
+	var p store.Project
+	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		var err error
+		if p, err = store.New(tx).CreateProject(ctx, store.CreateProjectParams{Key: in.Key, Name: in.Name, Description: in.Description, LeadID: in.LeadID}); err != nil {
+			return err
+		}
+		for _, t := range defaultTypes {
+			if _, err := tx.Exec(ctx, `INSERT INTO issue_types (project_id, name, kind) VALUES ($1,$2,$3)`, p.ID, t.name, t.kind); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return p, err
 }

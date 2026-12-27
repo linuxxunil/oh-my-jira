@@ -60,6 +60,75 @@ function Backup() {
   )
 }
 
+interface ImportRun {
+  id: number; mode: 'preview' | 'import'; projects: string[]; jql: string; status: string; createdAt: string; error: string
+  summary: { counts?: Record<string, { ok: number; unchanged: number; skipped: number; failed: number }>; preview?: { issues: number; attachments: number; attachmentBytes: number } }
+}
+interface ImportItem { kind: string; key: string; outcome: string; reason: string }
+
+function ImportItems({ run }: { run: ImportRun }) {
+  const { t } = useT()
+  const items = useQuery({ queryKey: ['import-items', run.id, run.status], queryFn: () => api<ImportItem[]>(`/admin/imports/${run.id}`) }).data
+  const reason = (r: string) => (['restricted', 'now_restricted', 'local_changes'].includes(r) ? t(`import.reason.${r}` as 'import.reason.restricted') : r)
+  return (
+    <table className="grid">
+      <tbody>{items?.map((i, n) => <tr key={n}><td>{i.key}</td><td>{t(`import.kind.${i.kind}` as 'import.kind.issue')}</td><td>{reason(i.reason)}</td></tr>)}</tbody>
+    </table>
+  )
+}
+
+function Imports() {
+  const { t } = useT()
+  const act = useAction()
+  const [projects, setProjects] = useState('')
+  const [jql, setJql] = useState('')
+  const [open, setOpen] = useState<number | null>(null)
+  const data = useQuery({
+    queryKey: ['imports'],
+    queryFn: () => api<{ configured: boolean; runs: ImportRun[] }>('/admin/imports'),
+    refetchInterval: (q) => (q.state.data?.runs.some((r) => r.status === 'queued' || r.status === 'running') ? 3_000 : false),
+  }).data
+  if (!data) return null
+  const keys = projects.split(/[,\s]+/).filter(Boolean).map((k) => k.toUpperCase())
+  const start = (mode: string, list: string[], scope: string) => act(() => api('/admin/imports', { body: { mode, projects: list, jql: scope } }), ['imports'])
+  const retry = async (run: ImportRun) => {
+    let failed: ImportItem[] = []
+    if (!(await act(async () => { failed = await api<ImportItem[]>(`/admin/imports/${run.id}`) }))) return
+    const issues = [...new Set(failed.filter((i) => i.outcome === 'failed' && i.kind !== 'project').map((i) => i.key))]
+    await start('import', run.projects, issues.length ? `key in (${issues.join(',')})` : run.jql)
+  }
+  return (
+    <div className="card" data-testid="imports">
+      <h3>{t('admin.import')}</h3>
+      <p className="muted">{t('admin.importUnverified')}</p>
+      {!data.configured && <p className="muted">{t('admin.importOff')}</p>}
+      {data.configured && (
+        <div className="row">
+          <Input aria-label={t('admin.importProjects')} placeholder={t('admin.importProjects')} style={{ width: 240 }} value={projects} onChange={setProjects} />
+          <Input aria-label={t('admin.importJql')} placeholder={t('admin.importJql')} style={{ width: 360 }} value={jql} onChange={setJql} />
+          <Button disabled={!keys.length} onClick={() => start('preview', keys, jql)}>{t('admin.importPreview')}</Button>
+          <Button theme="solid" disabled={!keys.length} onClick={() => start('import', keys, jql)}>{t('admin.importStart')}</Button>
+        </div>
+      )}
+      {data.runs.map((r) => (
+        <div key={r.id} style={{ marginTop: 12 }}>
+          <div className="row">
+            <strong>#{r.id} {t(r.mode === 'preview' ? 'admin.importPreview' : 'admin.import')} · {r.projects.join(', ')}</strong>
+            <span>{t(`import.status.${r.status}` as 'import.status.done')}</span>
+            <span className="muted">{formatTime(r.createdAt)}</span>
+            {r.mode === 'import' && <Button size="small" onClick={() => setOpen(open === r.id ? null : r.id)}>{t('admin.importDetails')}</Button>}
+            {r.status === 'done' && Object.values(r.summary.counts ?? {}).some((c) => c.failed > 0) && <Button size="small" onClick={() => retry(r)}>{t('admin.importRetry')}</Button>}
+          </div>
+          {r.error && <div className="required">{['unauthorized', 'hq_not_configured'].includes(r.error) ? t(`import.reason.${r.error}` as 'import.reason.unauthorized') : r.error}</div>}
+          {r.summary.preview && <div>{t('admin.importEstimate', { issues: r.summary.preview.issues, attachments: r.summary.preview.attachments, size: Math.ceil(r.summary.preview.attachmentBytes / 1048576) })}</div>}
+          {Object.entries(r.summary.counts ?? {}).map(([kind, c]) => <div key={kind} className="muted">{t('admin.importCounts', { kind: t(`import.kind.${kind}` as 'import.kind.issue'), ...c })}</div>)}
+          {open === r.id && <ImportItems run={r} />}
+        </div>
+      ))}
+    </div>
+  )
+}
+
 export default function Admin() {
   const { t } = useT()
   const act = useAction()
@@ -117,6 +186,7 @@ export default function Admin() {
       </div>
       <SearchIndex />
       <Backup />
+      <Imports />
     </>
   )
 }

@@ -202,3 +202,12 @@ func TestLinkMoveNeedsBothSides(t *testing.T) {
 		t.Errorf("拒絕後連結數 %d（應維持 1）%v", links, err)
 	}
 }
+
+func TestImportRequestsAreAdminOnly(t *testing.T) {
+	e := newEnv(t)
+	amy, admin := e.login("amy", "amy-pass"), e.admin()
+	amy.expect(403, "forbidden", "GET", "/api/admin/imports", nil)
+	amy.expect(403, "forbidden", "POST", "/api/admin/imports", map[string]any{"mode": "import", "projects": []string{"ABC"}})
+	// 測試環境未設定總部網址
+	admin.expect(503, "hq_not_configured", "POST", "/api/admin/imports", map[string]any{"mode": "import", "projects": []string{"ABC"}})
+}

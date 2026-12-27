@@ -82,6 +82,10 @@ services:
       OHJ_TOKEN_PRIVATE_KEY: ${OHJ_TOKEN_PRIVATE_KEY:-}
       OHJ_HQ_SERVICE_TOKEN: ${OHJ_HQ_SERVICE_TOKEN:-}
       OHJ_HQ_SERVICE_TOKEN_EXPIRES: ${OHJ_HQ_SERVICE_TOKEN_EXPIRES:-}
+      OHJ_HQ_CONCURRENCY: ${OHJ_HQ_CONCURRENCY:-2}
+      OHJ_HQ_RATE: ${OHJ_HQ_RATE:-2}
+      OHJ_HQ_WINDOW: ${OHJ_HQ_WINDOW:-}
+      OHJ_TIMEZONE: ${OHJ_TIMEZONE:-Asia/Taipei}
     depends_on:
       api: {condition: service_healthy}
     healthcheck:

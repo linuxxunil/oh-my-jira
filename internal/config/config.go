@@ -4,6 +4,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -38,6 +39,10 @@ type Config struct {
 	TokenPublicKey, TokenPrivateKey string
 	HQBaseURL, HQServiceToken       string
 	HQServiceTokenExpires           string
+	// 對總部的負載限制：併發數、每秒請求數、允許執行的時段（HH:MM-HH:MM，空白表示不限）
+	HQConcurrency int
+	HQRate        float64
+	HQWindow      string
 }
 
 func get(k, def string) string {
@@ -54,6 +59,8 @@ func getBool(k string, def bool) bool {
 	}
 	return v
 }
+
+var window = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d$`)
 
 // Load 讀取設定並檢查必填值。
 func Load() (Config, error) {
@@ -90,6 +97,17 @@ func Load() (Config, error) {
 		HQBaseURL:             strings.TrimRight(get("OHJ_HQ_BASE_URL", ""), "/"),
 		HQServiceToken:        os.Getenv("OHJ_HQ_SERVICE_TOKEN"),
 		HQServiceTokenExpires: get("OHJ_HQ_SERVICE_TOKEN_EXPIRES", ""),
+	}
+	var err error
+	if c.HQConcurrency, err = strconv.Atoi(get("OHJ_HQ_CONCURRENCY", "2")); err != nil || c.HQConcurrency < 1 || c.HQConcurrency > 10 {
+		return c, fmt.Errorf("OHJ_HQ_CONCURRENCY 必須是 1 到 10")
+	}
+	if c.HQRate, err = strconv.ParseFloat(get("OHJ_HQ_RATE", "2"), 64); err != nil || c.HQRate <= 0 || c.HQRate > 100 {
+		return c, fmt.Errorf("OHJ_HQ_RATE 必須大於 0 且不超過 100")
+	}
+	c.HQWindow = get("OHJ_HQ_WINDOW", "")
+	if c.HQWindow != "" && !window.MatchString(c.HQWindow) {
+		return c, fmt.Errorf("OHJ_HQ_WINDOW 格式為 HH:MM-HH:MM")
 	}
 	switch c.Env {
 	case Dev, UAT, Prod:

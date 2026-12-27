@@ -123,7 +123,7 @@ func (s *Service) Extras(ctx context.Context, a Actor, issueID int64) (Extras, e
 		FROM issue_links l JOIN link_types t ON t.id=l.type_id
 		JOIN issues i ON i.id = CASE WHEN l.source_id=$1 THEN l.target_id ELSE l.source_id END
 		JOIN statuses st ON st.id=i.status_id
-		WHERE (l.source_id=$1 OR l.target_id=$1) AND l.deleted_at IS NULL AND ($3 OR i.project_id = ANY($2)) ORDER BY 2, i.key`,
+		WHERE (l.source_id=$1 OR l.target_id=$1) AND l.deleted_at IS NULL AND ($3 OR i.project_id = ANY($2) OR i.ref_only) ORDER BY 2, i.key`,
 		pgx.RowToStructByPos[Link], issueID, ids, all); err != nil {
 		return x, err
 	}

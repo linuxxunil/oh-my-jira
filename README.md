@@ -46,5 +46,6 @@ make e2e    # Playwright 端對端測試
 - `docs/acceptance.md`：驗收清單、截圖與未實測項目
 - `docs/operations.md`：部署、備份與還原
 - `docs/jql.md`：支援的 JQL 語法
+- `docs/hq-import.md`：總部匯入（尚未對真實總部實測）
 - `docs/load-test.md`：負載測試方式與結果
 - `openspec/changes/add-local-jira-system/`：規格、設計與工作清單

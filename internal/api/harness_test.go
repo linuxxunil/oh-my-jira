@@ -115,7 +115,7 @@ func newEnv(t *testing.T, opts ...option) *env {
 	previous := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(logs, nil)))
 	t.Cleanup(func() { slog.SetDefault(previous) })
-	deps := api.Deps{Cfg: config.Config{Env: config.Dev}, Pool: pool, Auth: svc, Sealer: sealer, HQ: hq.New(fakeHQ.URL),
+	deps := api.Deps{Cfg: config.Config{Env: config.Dev}, Pool: pool, Auth: svc, Sealer: sealer, HQ: hq.New(fakeHQ.URL, 1, 0),
 		Issues: &issue.Service{Pool: pool, Files: t.TempDir()}}
 	var index *search.Service
 	if url := os.Getenv("OHJ_TEST_OPENSEARCH_URL"); url != "" {

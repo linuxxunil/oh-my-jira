@@ -1,0 +1,197 @@
+// Package hqtest 是模擬總部。行為依 Jira Server 9.12 公開文件，尚未依實測報告校正。
+package hqtest
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+)
+
+const Token = "hq-token-for-tests"
+
+type M = map[string]any
+
+// Server 的內容可在測試中直接修改；修改時先 Lock。
+type Server struct {
+	*httptest.Server
+	sync.Mutex
+
+	Projects map[string]M
+	// Issues 依 key；fields 內的 comment、worklog 為陣列。
+	Issues      map[string]*Issue
+	Fields      []M
+	Statuses    []M
+	Priorities  []M
+	Resolutions []M
+	LinkTypes   []M
+	Files       map[string]string // 附件 ID → 內容
+	// Fail 讓指定路徑回傳該狀態碼。
+	Fail map[string]int
+	// PageSize 是單頁上限（模擬總部縮小分頁）。
+	PageSize int
+	Requests []string
+}
+
+type Issue struct {
+	ID          string
+	Key         string
+	Fields      M
+	Comments    []M
+	Worklogs    []M
+	Histories   []M
+	RemoteLinks []M
+	// InScope 為 false 時不出現在搜尋結果（模擬範圍外的 issue）。
+	OutOfScope bool
+}
+
+func New() *Server {
+	s := &Server{Projects: map[string]M{}, Issues: map[string]*Issue{}, Files: map[string]string{}, Fail: map[string]int{}, PageSize: 50}
+	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
+	return s
+}
+
+var (
+	keyList   = regexp.MustCompile(`project in \(([^)]*)\)`)
+	issueKeys = regexp.MustCompile(`key in \(([^)]*)\)`)
+)
+
+func list(raw string) []string {
+	var out []string
+	for _, p := range strings.Split(raw, ",") {
+		out = append(out, strings.Trim(p, ` "`))
+	}
+	return out
+}
+
+func page(items []M, r *http.Request, size int) ([]M, int) {
+	start, _ := strconv.Atoi(r.URL.Query().Get("startAt"))
+	if n, err := strconv.Atoi(r.URL.Query().Get("maxResults")); err == nil {
+		size = min(size, n)
+	}
+	start = min(start, len(items))
+	end := min(start+size, len(items))
+	return append([]M{}, items[start:end]...), len(items)
+}
+
+func (s *Server) issue(i *Issue, history bool) M {
+	fields := M{}
+	for k, v := range i.Fields {
+		fields[k] = v
+	}
+	// 內嵌清單只給第一頁，其餘要另外分頁讀取
+	first := func(items []M) []M { return append([]M{}, items[:min(len(items), 2)]...) }
+	fields["comment"] = M{"comments": first(i.Comments), "total": len(i.Comments)}
+	fields["worklog"] = M{"worklogs": first(i.Worklogs), "total": len(i.Worklogs)}
+	out := M{"id": i.ID, "key": i.Key, "fields": fields}
+	if history {
+		out["changelog"] = M{"histories": i.Histories}
+	}
+	return out
+}
+
+func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
+	s.Lock()
+	defer s.Unlock()
+	s.Requests = append(s.Requests, r.Method+" "+r.URL.Path)
+	reply := func(v any) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(v)
+	}
+	if r.Method != http.MethodGet {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	if r.Header.Get("Authorization") != "Bearer "+Token {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	if code := s.Fail[r.URL.Path]; code != 0 {
+		w.WriteHeader(code)
+		return
+	}
+	path, api := strings.CutPrefix(r.URL.Path, "/rest/api/2/")
+	if !api {
+		if id, ok := strings.CutPrefix(r.URL.Path, "/secure/attachment/"); ok {
+			if content, ok := s.Files[id]; ok {
+				_, _ = w.Write([]byte(content))
+				return
+			}
+		}
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	parts := strings.Split(path, "/")
+	switch parts[0] {
+	case "myself":
+		reply(M{"name": "svc"})
+	case "field":
+		reply(s.Fields)
+	case "status":
+		reply(s.Statuses)
+	case "priority":
+		reply(s.Priorities)
+	case "resolution":
+		reply(s.Resolutions)
+	case "issueLinkType":
+		reply(M{"issueLinkTypes": s.LinkTypes})
+	case "project":
+		if p, ok := s.Projects[parts[len(parts)-1]]; ok {
+			reply(p)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	case "search":
+		jql := r.URL.Query().Get("jql")
+		var keys []string
+		for k := range s.Issues {
+			keys = append(keys, k)
+		}
+		slices.SortFunc(keys, func(a, b string) int { return strings.Compare(s.Issues[a].ID, s.Issues[b].ID) })
+		var projects, only []string
+		if m := keyList.FindStringSubmatch(jql); m != nil {
+			projects = list(m[1])
+		}
+		if m := issueKeys.FindStringSubmatch(jql); m != nil {
+			only = list(m[1])
+		}
+		var found []M
+		for _, k := range keys {
+			i := s.Issues[k]
+			project, _, _ := strings.Cut(k, "-")
+			if !i.OutOfScope && slices.Contains(projects, project) && (only == nil || slices.Contains(only, k)) {
+				found = append(found, s.issue(i, false))
+			}
+		}
+		items, total := page(found, r, s.PageSize)
+		reply(M{"total": total, "issues": items})
+	case "issue":
+		i, ok := s.Issues[parts[1]]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if len(parts) == 2 {
+			reply(s.issue(i, r.URL.Query().Get("expand") == "changelog"))
+			return
+		}
+		switch parts[2] {
+		case "comment":
+			items, total := page(i.Comments, r, s.PageSize)
+			reply(M{"comments": items, "total": total})
+		case "worklog":
+			items, total := page(i.Worklogs, r, s.PageSize)
+			reply(M{"worklogs": items, "total": total})
+		case "remotelink":
+			reply(append([]M{}, i.RemoteLinks...))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	default:
+		w.WriteHeader(http.StatusNotFound)
+	}
+}

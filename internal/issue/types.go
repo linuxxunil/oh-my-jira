@@ -238,7 +238,8 @@ func (s *Service) History(ctx context.Context, a Actor, issueID int64) ([]Change
 }
 
 // 歷史中內容是其他 issue 編號的欄位。
-var issueRefFields = []string{"link", "epicId", "parentId", "parentLinkId"}
+// 後四個是總部匯入的歷史使用的欄位名稱
+var issueRefFields = []string{"link", "epicId", "parentId", "parentLinkId", "Link", "Epic Link", "Parent Link", "Parent", "Epic Child"}
 
 // hideKeys 把歷史中無權瀏覽的 issue 編號遮掉（唯讀參照本來就看得到）。
 func (s *Service) hideKeys(ctx context.Context, a Actor, changes []Change) error {

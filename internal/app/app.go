@@ -21,6 +21,7 @@ import (
 	"github.com/linuxxunil/oh-my-jira/internal/config"
 	"github.com/linuxxunil/oh-my-jira/internal/db"
 	"github.com/linuxxunil/oh-my-jira/internal/hq"
+	"github.com/linuxxunil/oh-my-jira/internal/importer"
 	"github.com/linuxxunil/oh-my-jira/internal/issue"
 	"github.com/linuxxunil/oh-my-jira/internal/jobs"
 	"github.com/linuxxunil/oh-my-jira/internal/mail"
@@ -54,7 +55,7 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 		BaseDN: cfg.LDAPBaseDN, UserFilter: cfg.LDAPUserFilter, LoginAttr: cfg.LDAPLoginAttr, StartTLS: cfg.LDAPStartTLS, AllowPlaintext: cfg.LDAPAllowPlaintext}}
 	a.Mail = mail.SMTP{Addr: cfg.SMTPAddr, From: cfg.SMTPFrom, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword, AllowPlaintext: cfg.SMTPAllowPlaintext}
 	if cfg.HQBaseURL != "" {
-		a.HQ = hq.New(cfg.HQBaseURL)
+		a.HQ = hq.New(cfg.HQBaseURL, cfg.HQConcurrency, time.Duration(float64(time.Second)/cfg.HQRate))
 	}
 	return a, nil
 }
@@ -149,6 +150,15 @@ func (a *App) RunWorker(ctx context.Context) error {
 	if a.Cfg.BackupExpected {
 		backup := &jobs.Backup{Pool: a.Pool, Mail: a.Mail, OpsEmail: a.Cfg.OpsEmail}
 		tasks = append(tasks, jobs.Task{Name: "backup-watch", Every: 5 * time.Minute, Run: backup.Watch})
+	}
+	if a.HQ != nil {
+		location, err := time.LoadLocation(a.Cfg.Timezone)
+		if err != nil {
+			location = time.UTC
+		}
+		imports := &importer.Service{Pool: a.Pool, HQ: a.HQ, Token: a.Cfg.HQServiceToken, Files: a.Cfg.AttachmentDir,
+			Window: a.Cfg.HQWindow, Location: location, Mail: a.Mail, OpsEmail: a.Cfg.OpsEmail}
+		tasks = append(tasks, jobs.Task{Name: "hq-import", Every: 5 * time.Second, Run: imports.RunPending})
 	}
 	if s := a.Search(); s != nil {
 		tasks = append(tasks,

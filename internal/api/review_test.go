@@ -3,6 +3,8 @@ package api_test
 import (
 	"context"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/linuxxunil/oh-my-jira/internal/notify"
@@ -109,5 +111,26 @@ func TestNoMailAfterAccessRevoked(t *testing.T) {
 	}
 	if len(sender.sent) != 0 {
 		t.Errorf("權限收回後仍寄出：%q", sender.sent)
+	}
+}
+
+func TestLockoutUnderParallelGuesses(t *testing.T) {
+	e := newEnv(t)
+	var wg sync.WaitGroup
+	var checked atomic.Int32
+	for range 40 {
+		c := e.anon()
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, raw := c.do("POST", "/api/login", map[string]any{"username": "rescue", "password": "wrong-password"})
+			if strings.Contains(raw, "invalid_credentials") {
+				checked.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+	if n := checked.Load(); n > 5 {
+		t.Errorf("並行嘗試讓 %d 次密碼比對通過鎖定檢查", n)
 	}
 }

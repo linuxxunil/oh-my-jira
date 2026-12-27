@@ -3,6 +3,7 @@ package wiki
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 var opts = Options{
@@ -60,4 +61,21 @@ func TestNoInjection(t *testing.T) {
 func TestPathological(t *testing.T) {
 	// 大量未閉合標記不可造成指數或明顯的平方時間
 	Render(strings.Repeat("*a [ ! {color:red} _b ", 5000), opts)
+}
+
+func TestLargeInputStaysFast(t *testing.T) {
+	for name, in := range map[string]string{
+		"非連結的中括號": strings.Repeat("[a] ", 50000),
+		"非圖片的驚嘆號": strings.Repeat("!a! ", 50000),
+		"未閉合區塊":   strings.Repeat("{code:x}\n", 30000),
+		"未閉合等寬":   strings.Repeat("{{ ", 70000),
+		"未閉合顏色":   strings.Repeat("{color:red}", 20000),
+		"未閉合引文":   strings.Repeat(" ??a", 50000),
+	} {
+		start := time.Now()
+		Render(in, opts)
+		if d := time.Since(start); d > time.Second {
+			t.Errorf("%s（%d bytes）花了 %v", name, len(in), d)
+		}
+	}
 }

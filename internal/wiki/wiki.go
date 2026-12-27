@@ -70,10 +70,11 @@ func (r *renderer) blocks(lines []string, depth int) {
 		}
 	}
 	end := func() { flush(); closeLists(0) }
+	unclosed := map[string]bool{} // 後面已沒有結束標籤的區塊，不再重找
 
 	for i := 0; i < len(lines); i++ {
 		line := strings.TrimSpace(lines[i])
-		if m := blockTag.FindStringSubmatchIndex(line); m != nil && depth < maxDepth && !escaped(line, m[0]) {
+		if m := blockTag.FindStringSubmatchIndex(line); m != nil && depth < maxDepth && !escaped(line, m[0]) && !unclosed[line[m[2]:m[3]]] {
 			name := line[m[2]:m[3]]
 			param := ""
 			if m[4] >= 0 {
@@ -114,6 +115,7 @@ func (r *renderer) blocks(lines []string, depth int) {
 				}
 				continue
 			}
+			unclosed[name] = true
 		}
 		switch {
 		case line == "":
@@ -396,7 +398,7 @@ func (r *renderer) inline(s string, depth int) {
 			text = i + 1
 			i += 2
 			continue
-		case strings.HasPrefix(s[i:], "{{"):
+		case strings.HasPrefix(s[i:], "{{") && !noCloser['{']:
 			if end := strings.Index(s[i+2:], "}}"); end >= 0 {
 				flush(i)
 				r.w("<code>", html.EscapeString(s[i+2:i+2+end]), "</code>")
@@ -404,7 +406,8 @@ func (r *renderer) inline(s string, depth int) {
 				text = i
 				continue
 			}
-		case c == '{':
+			noCloser['{'] = true
+		case c == '{' && !noCloser['C']:
 			if m := color.FindStringSubmatch(s[i:]); m != nil && depth < maxDepth {
 				if end := strings.Index(s[i+len(m[0]):], "{color}"); end >= 0 {
 					flush(i)
@@ -415,6 +418,7 @@ func (r *renderer) inline(s string, depth int) {
 					text = i
 					continue
 				}
+				noCloser['C'] = true
 			}
 		case c == '[' && !noCloser['[']:
 			end := strings.IndexByte(s[i+1:], ']')
@@ -422,37 +426,28 @@ func (r *renderer) inline(s string, depth int) {
 				noCloser['['] = true
 				break
 			}
-			mark := r.out.Len()
-			before := s[text:i]
-			r.w(html.EscapeString(before))
+			flush(i) // 前置的純文字先輸出；不是連結時從中括號繼續
 			if r.link(s[i+1 : i+1+end]) {
 				i += end + 2
 				text = i
 				continue
 			}
-			// 不是連結：撤回剛寫入的前置文字
-			kept := r.out.String()[:mark]
-			r.out.Reset()
-			r.out.WriteString(kept)
 		case c == '!' && !noCloser['!'] && !wordBefore(s, i):
 			end := strings.IndexByte(s[i+1:], '!')
 			if end < 0 {
 				noCloser['!'] = true
 				break
 			}
-			body := s[i+1 : i+1+end]
-			mark := r.out.Len()
-			r.w(html.EscapeString(s[text:i]))
-			if r.image(body) {
+			flush(i)
+			if r.image(s[i+1 : i+1+end]) {
 				i += end + 2
 				text = i
 				continue
 			}
-			kept := r.out.String()[:mark]
-			r.out.Reset()
-			r.out.WriteString(kept)
-		case strings.HasPrefix(s[i:], "??") && !wordBefore(s, i):
-			if end := strings.Index(s[i+2:], "??"); end > 0 && depth < maxDepth {
+		case strings.HasPrefix(s[i:], "??") && !noCloser['?'] && !wordBefore(s, i):
+			end := strings.Index(s[i+2:], "??")
+			noCloser['?'] = end < 0
+			if end > 0 && depth < maxDepth {
 				flush(i)
 				r.w("<cite>")
 				r.inline(s[i+2:i+2+end], depth+1)

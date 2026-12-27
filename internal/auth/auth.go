@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -44,45 +45,63 @@ type Service struct {
 
 func (s *Service) q() *store.Queries { return store.New(s.Pool) }
 
-func (s *Service) locked(name string) bool {
+// 帳號名稱上限；更長的一律視為錯誤，避免佔用記憶體。
+const maxUsername = 256
+
+// attempt 登記一次嘗試；鎖定中回 false。
+// 嘗試先算作失敗，成功或與帳密無關的錯誤再撤銷，並行猜測因此無法繞過上限。
+func (s *Service) attempt(name string) (time.Time, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var recent []time.Time
-	for _, t := range s.failures[name] {
-		if time.Since(t) < lockDuration {
-			recent = append(recent, t)
+	if s.failures == nil {
+		s.failures = map[string][]time.Time{}
+	}
+	now := time.Now()
+	expired := func(t time.Time) bool { return now.Sub(t) >= lockDuration }
+	if len(s.failures) >= 10000 { // 清掉過期的紀錄
+		for k, v := range s.failures {
+			if len(v) == 0 || expired(v[len(v)-1]) {
+				delete(s.failures, k)
+			}
 		}
 	}
-	if s.failures == nil {
-		s.failures = map[string][]time.Time{}
+	recent := slices.DeleteFunc(s.failures[name], expired)
+	if len(recent) >= maxFailures {
+		s.failures[name] = recent
+		return now, false
 	}
-	s.failures[name] = recent
-	return len(recent) >= maxFailures
+	s.failures[name] = append(recent, now)
+	return now, true
 }
 
-func (s *Service) fail(name string) {
+// forgive 撤銷一次嘗試。
+func (s *Service) forgive(name string, at time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.failures == nil {
-		s.failures = map[string][]time.Time{}
+	if i := slices.Index(s.failures[name], at); i >= 0 {
+		s.failures[name] = slices.Delete(s.failures[name], i, i+1)
 	}
-	s.failures[name] = append(s.failures[name], time.Now())
 }
 
 // Login 驗證帳密並建立工作階段，回傳 cookie 值。
 func (s *Service) Login(ctx context.Context, username, password string) (string, store.User, error) {
 	name := strings.ToLower(strings.TrimSpace(username))
-	if s.locked(name) {
+	if len(name) > maxUsername {
+		return "", store.User{}, ErrInvalidCredentials
+	}
+	at, allowed := s.attempt(name)
+	if !allowed {
 		return "", store.User{}, ErrLocked
 	}
 	user, err := s.authenticate(ctx, name, password)
 	if err != nil {
-		if errors.Is(err, ErrInvalidCredentials) {
-			s.fail(name)
+		if !errors.Is(err, ErrInvalidCredentials) {
+			s.forgive(name, at)
 		}
 		return "", store.User{}, err
 	}
 	if !user.Active {
+		s.forgive(name, at)
 		return "", store.User{}, ErrAccountDisabled
 	}
 	s.mu.Lock()

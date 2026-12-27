@@ -473,5 +473,6 @@ const en: Record<keyof typeof zh, string> = {
   'admin.backupOff': 'Backup is not enabled here',
   'admin.backupLast': 'Last successful backup: {time}',
   'admin.backupOverdue': 'No success for over 1 hour',
+  'error.filter_in_use': 'A board uses this filter. Delete the board first.',
 }
 export default en

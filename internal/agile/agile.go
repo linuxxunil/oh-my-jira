@@ -168,9 +168,18 @@ func (s *Service) Create(ctx context.Context, a issue.Actor, in CreateInput) (in
 			}
 		} else {
 			query := "project = " + strings.ToUpper(in.ProjectKey)
-			if err := tx.QueryRow(ctx, `INSERT INTO filters (owner_id, name, jql) VALUES ($1, $2, $3)
-				ON CONFLICT (owner_id, name) DO UPDATE SET jql=EXCLUDED.jql RETURNING id`, a.User.ID, in.Name+"（看板）", query).Scan(&filterID); err != nil {
-				return err
+			// 名稱已被使用就加序號，絕不改寫既有篩選器
+			name := in.Name + "（看板）"
+			for n := 2; ; n++ {
+				err := tx.QueryRow(ctx, `INSERT INTO filters (owner_id, name, jql) VALUES ($1, $2, $3)
+					ON CONFLICT (owner_id, name) DO NOTHING RETURNING id`, a.User.ID, name, query).Scan(&filterID)
+				if err == nil {
+					break
+				}
+				if !errors.Is(err, pgx.ErrNoRows) || n > 100 {
+					return err
+				}
+				name = in.Name + "（看板 " + strconv.Itoa(n) + "）"
 			}
 			if _, err := tx.Exec(ctx, `INSERT INTO filter_shares (filter_id, project_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, filterID, projectID); err != nil {
 				return err
@@ -254,8 +263,19 @@ func (s *Service) Delete(ctx context.Context, a issue.Actor, id int64) error {
 	if _, err := s.Get(ctx, a, id, true); err != nil {
 		return err
 	}
-	_, err := s.Pool.Exec(ctx, `DELETE FROM boards WHERE id=$1`, id)
-	return err
+	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		// 必須在刪除 sprint 之前移出議題：級聯刪除途中觸發器無法再寫入該 sprint 的事件
+		if _, err := tx.Exec(ctx, `INSERT INTO changes (issue_id, actor_id, source, items)
+			SELECT i.id, $2, $3, jsonb_build_array(jsonb_build_object('field','sprint','from',s.id,'to',NULL,'fromText',s.name,'toText',''))
+			FROM issues i JOIN sprints s ON s.id=i.sprint_id WHERE s.board_id=$1`, id, a.User.ID, a.Source); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE issues SET sprint_id=NULL, updated_at=now() WHERE sprint_id IN (SELECT id FROM sprints WHERE board_id=$1)`, id); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `DELETE FROM boards WHERE id=$1`, id)
+		return err
+	})
 }
 
 // candidates 回傳看板篩選器中符合附加條件的 issue ID（依排序鍵）。

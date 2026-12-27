@@ -471,4 +471,5 @@ export default {
   'admin.backupOff': '此環境未啟用備份',
   'admin.backupLast': '最後成功備份：{time}',
   'admin.backupOverdue': '已超過 1 小時未成功',
+  'error.filter_in_use': '有看板正在使用這個篩選器，請先刪除看板',
 } as const

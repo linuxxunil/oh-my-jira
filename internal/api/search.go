@@ -137,6 +137,14 @@ func (s *server) deleteFilter(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	var inUse bool
+	if err := s.Pool.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM boards b JOIN filters f ON f.id=b.filter_id
+		WHERE f.id=$1 AND (f.owner_id=$2 OR $3))`, id, currentUser(r).ID, currentUser(r).IsAdmin).Scan(&inUse); err != nil {
+		return err
+	}
+	if inUse {
+		return errCode(http.StatusConflict, "filter_in_use")
+	}
 	tag, err := s.Pool.Exec(r.Context(), `DELETE FROM filters WHERE id=$1 AND (owner_id=$2 OR $3)`, id, currentUser(r).ID, currentUser(r).IsAdmin)
 	if err == nil && tag.RowsAffected() == 0 {
 		return errNotFound

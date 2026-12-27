@@ -78,8 +78,11 @@ func setSprint(ctx context.Context, tx pgx.Tx, a Actor, i Issue, sprint *int64) 
 		return nil
 	}
 	if sprint != nil {
-		err := tx.QueryRow(ctx, `SELECT name FROM sprints WHERE id=$1 AND state <> 'closed'`, *sprint).Scan(&newName)
-		if isNoRows(err) {
+		var board int64
+		err := tx.QueryRow(ctx, `SELECT s.name, b.project_id FROM sprints s JOIN boards b ON b.id=s.board_id
+			WHERE s.id=$1 AND s.state <> 'closed'`, *sprint).Scan(&newName, &board)
+		// 看不到的看板，其 sprint 視同不存在
+		if isNoRows(err) || (err == nil && !a.Perms.Can(board, perm.Browse)) {
 			return &FieldError{"invalid_value", "sprint"}
 		}
 		if err != nil {

@@ -27,6 +27,10 @@ copy_new() {
 ship_wal() {
   find /spool/wal -type f ! -name '.*' | while IFS= read -r f; do
     name=$(basename "$f")
+    if [ -f "$DEST/wal/$name" ] && ! cmp -s "$f" "$DEST/wal/$name"; then
+      log "錯誤：備份中已有內容不同的 $name，不覆蓋"
+      exit 1
+    fi
     cp "$f" "$DEST/wal/.$name" && mv "$DEST/wal/.$name" "$DEST/wal/$name" && rm "$f" || exit 1
   done
 }
@@ -57,6 +61,10 @@ cycle() {
   # 標記檔防止掛載遺失時默默寫到本機磁碟
   [ -f "$DEST/.ohj-backup-target" ] || { log "錯誤：備份目的地沒有 .ohj-backup-target（未掛載？）"; return 1; }
   mkdir -p "$DEST/base" "$DEST/wal" "$DEST/attachments"
+  # 一個目的地只屬於一個資料庫：忘了還原就啟動的空資料庫不可覆蓋既有備份
+  id=$(sql 'SELECT system_identifier FROM pg_control_system()') || return 1
+  [ -f "$DEST/system_id" ] || echo "$id" >"$DEST/system_id" || return 1
+  [ "$(cat "$DEST/system_id")" = "$id" ] || { log "錯誤：此目的地是另一個資料庫的備份。要還原請依 docs/operations.md；全新部署請換一個目錄"; return 1; }
   base_backup || return 1
   ship_wal || return 1
   copy_new /attachments "$DEST/attachments" || return 1

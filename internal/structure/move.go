@@ -101,6 +101,10 @@ func (s *Service) Move(ctx context.Context, a issue.Actor, id int64, in MoveInpu
 		} else if cycle {
 			return &Error{"hierarchy_cycle"}
 		}
+		// 移除舊連結的權限先確認，避免只加了新連結
+		if !old.Issue.CanEdit {
+			return ErrForbidden
+		}
 		var linkID int64
 		if err := s.Pool.QueryRow(ctx, `SELECT id FROM issue_links WHERE type_id=$1 AND source_id=$2 AND target_id=$3 AND deleted_at IS NULL`,
 			linkType, old.Issue.ID, src.Issue.ID).Scan(&linkID); err != nil {

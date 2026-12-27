@@ -21,6 +21,8 @@ import (
 const (
 	maxRows    = 20000
 	maxResults = 5000
+	// 走訪次數上限：被過濾掉的列不佔列數，需另外限制
+	maxVisits = 5 * maxRows
 )
 
 // Item 是樹中顯示的 issue 欄位。
@@ -113,6 +115,7 @@ type builder struct {
 	keep   map[int64]map[int64]bool // filter 節點的結果
 	forest *Forest
 	count  int
+	visits int
 }
 
 func parentOf(n Node) int64 {
@@ -318,10 +321,11 @@ func (b *builder) level(parentRow string, depth int, nodeID int64, manual bool, 
 	var out []*tree
 	present := map[int64]bool{}
 	visit := func(i issue.Issue, node *Node, relation string) {
-		if b.count >= maxRows {
+		if b.count >= maxRows || b.visits >= maxVisits {
 			b.forest.Truncated = true
 			return
 		}
+		b.visits++
 		present[i.ID] = true
 		row := &Row{Kind: "issue", ParentID: parentRow, Depth: depth, Relation: relation, Issue: b.item(i)}
 		if node != nil {

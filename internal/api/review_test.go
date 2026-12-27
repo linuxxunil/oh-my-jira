@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/linuxxunil/oh-my-jira/internal/notify"
 )
@@ -132,5 +133,72 @@ func TestLockoutUnderParallelGuesses(t *testing.T) {
 	wg.Wait()
 	if n := checked.Load(); n > 5 {
 		t.Errorf("並行嘗試讓 %d 次密碼比對通過鎖定檢查", n)
+	}
+}
+
+func TestFilteredDenseLinksStayBounded(t *testing.T) {
+	e := withSearch(t)
+	amy, _, types, _ := project(e)
+	var first issueJSON
+	for n := range 24 {
+		i := amy.create(types["Task"], map[string]any{"summary": "節點"})
+		if n == 0 {
+			first = i
+		}
+	}
+	// 每張都連到編號較大的每一張：展開路徑數隨張數指數成長
+	if _, err := e.pool.Exec(context.Background(), `INSERT INTO issue_links (type_id, source_id, target_id)
+		SELECT 1, a.id, b.id FROM issues a JOIN issues b ON a.id < b.id`); err != nil {
+		t.Fatal(err)
+	}
+	e.index()
+	var st struct{ ID int64 }
+	amy.must("POST", "/api/structures", map[string]any{"name": "密集"}, &st)
+	base := "/api/structures/" + itoa(st.ID)
+	amy.must("POST", base+"/nodes", map[string]any{"kind": "issue", "issueKey": first.Key}, nil)
+	amy.must("POST", base+"/nodes", map[string]any{"kind": "extend", "config": map[string]any{"relations": []string{"link:1"}, "depth": 20}}, nil)
+	amy.must("POST", base+"/nodes", map[string]any{"kind": "filter", "config": map[string]any{"jql": `summary ~ "不存在的字"`}}, nil)
+	var v struct{ Forest struct{ Truncated bool } }
+	start := time.Now()
+	amy.must("GET", base, nil, &v)
+	if d := time.Since(start); d > 3*time.Second || !v.Forest.Truncated {
+		t.Errorf("耗時 %v，truncated=%v", d, v.Forest.Truncated)
+	}
+}
+
+func TestLinkMoveNeedsBothSides(t *testing.T) {
+	e := newEnv(t)
+	amy, _, types, ids := project(e)
+	admin := e.admin()
+	child := amy.create(types["Task"], map[string]any{"summary": "子"})
+	target := amy.create(types["Task"], map[string]any{"summary": "新父"})
+	admin.must("POST", "/api/projects", map[string]any{"key": "RO", "name": "唯讀"}, nil)
+	var roles []struct {
+		ID   int64
+		Name string
+	}
+	admin.must("GET", "/api/roles", nil, &roles)
+	admin.must("POST", "/api/projects/RO/actors", map[string]any{"roleId": roles[2].ID, "userId": ids["amy"]}, nil)
+	var cfg struct {
+		Types []struct {
+			ID   int64
+			Name string
+		}
+	}
+	admin.must("GET", "/api/projects/RO/config", nil, &cfg)
+	var old issueJSON
+	admin.must("POST", "/api/issues", map[string]any{"projectKey": "RO", "typeId": cfg.Types[2].ID, "fields": map[string]any{"summary": "舊父"}}, &old)
+	admin.must("POST", "/api/issues/"+old.Key+"/links", map[string]any{"typeId": 1, "targetKey": child.Key, "outward": true}, nil)
+
+	var st struct{ ID int64 }
+	amy.must("POST", "/api/structures", map[string]any{"name": "連結"}, &st)
+	base := "/api/structures/" + itoa(st.ID)
+	amy.must("POST", base+"/nodes", map[string]any{"kind": "issue", "issueKey": old.Key}, nil)
+	amy.must("POST", base+"/nodes", map[string]any{"kind": "issue", "issueKey": target.Key}, nil)
+	amy.must("POST", base+"/nodes", map[string]any{"kind": "extend", "config": map[string]any{"relations": []string{"link:1"}}}, nil)
+	amy.expect(403, "forbidden", "POST", base+"/move", map[string]any{"rowId": amy.row(st.ID, "子"), "targetId": amy.row(st.ID, "新父"), "zone": "inside"})
+	var links int
+	if err := e.pool.QueryRow(context.Background(), `SELECT count(*) FROM issue_links WHERE deleted_at IS NULL`).Scan(&links); err != nil || links != 1 {
+		t.Errorf("拒絕後連結數 %d（應維持 1）%v", links, err)
 	}
 }

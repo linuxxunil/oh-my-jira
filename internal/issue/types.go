@@ -220,17 +220,69 @@ func touch(ctx context.Context, tx pgx.Tx, issueID int64) error {
 }
 
 // History 回傳變更歷史。
-func (s *Service) History(ctx context.Context, issueID int64) ([]Change, error) {
+func (s *Service) History(ctx context.Context, a Actor, issueID int64) ([]Change, error) {
 	rows, err := s.Pool.Query(ctx, `SELECT c.id, c.actor_id, u.display_name, c.source, c.at, c.items
 		FROM changes c LEFT JOIN users u ON u.id = c.actor_id WHERE c.issue_id = $1 ORDER BY c.id`, issueID)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Change, error) {
+	changes, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Change, error) {
 		var c Change
 		err := r.Scan(&c.ID, &c.ActorID, &c.ActorName, &c.Source, &c.At, &c.Items)
 		return c, err
 	})
+	if err != nil {
+		return nil, err
+	}
+	return changes, s.hideKeys(ctx, a, changes)
+}
+
+// 歷史中內容是其他 issue 編號的欄位。
+var issueRefFields = []string{"link", "epicId", "parentId", "parentLinkId"}
+
+// hideKeys 把歷史中無權瀏覽的 issue 編號遮掉（唯讀參照本來就看得到）。
+func (s *Service) hideKeys(ctx context.Context, a Actor, changes []Change) error {
+	allowed, admin := a.Perms.Projects(perm.Browse)
+	if admin {
+		return nil
+	}
+	// 編號是文字的最後一段（連結為「關係 編號」）
+	var refs []*string
+	var keys []string
+	for i := range changes {
+		for j := range changes[i].Items {
+			item := &changes[i].Items[j]
+			if !slices.Contains(issueRefFields, item.Field) {
+				continue
+			}
+			for _, text := range []*string{&item.FromText, &item.ToText} {
+				if *text != "" {
+					refs = append(refs, text)
+					keys = append(keys, (*text)[strings.LastIndexByte(*text, ' ')+1:])
+				}
+			}
+		}
+	}
+	if len(refs) == 0 {
+		return nil
+	}
+	rows, err := s.Pool.Query(ctx, `SELECT k.key FROM (
+		SELECT key, id FROM issues WHERE key = ANY($1)
+		UNION ALL SELECT alias, issue_id FROM issue_aliases WHERE alias = ANY($1)) k
+		JOIN issues i ON i.id = k.id WHERE NOT i.ref_only AND NOT i.project_id = ANY($2)`, keys, allowed)
+	if err != nil {
+		return err
+	}
+	hidden, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for n, text := range refs {
+		if slices.Contains(hidden, keys[n]) {
+			*text = strings.TrimSuffix(*text, keys[n]) + "***"
+		}
+	}
+	return nil
 }
 
 func isDuplicate(err error) bool {

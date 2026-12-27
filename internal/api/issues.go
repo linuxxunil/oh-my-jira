@@ -253,7 +253,7 @@ func (s *server) vote(on bool) func(http.ResponseWriter, *http.Request, issue.Is
 }
 
 func (s *server) history(w http.ResponseWriter, r *http.Request, i issue.Issue) error {
-	changes, err := s.Issues.History(r.Context(), i.ID)
+	changes, err := s.Issues.History(r.Context(), actor(r), i.ID)
 	if err != nil {
 		return err
 	}

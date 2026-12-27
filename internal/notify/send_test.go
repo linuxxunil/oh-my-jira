@@ -87,8 +87,8 @@ func TestSendRetriesAndLocales(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec(`INSERT INTO users (id, username, display_name, email, kind, locale) VALUES
-		(101,'zh','中文','zh@example.test','ldap','zh-TW'), (102,'en','English','en@example.test','ldap','en')`)
+	exec(`INSERT INTO users (id, username, display_name, email, kind, locale, is_admin) VALUES
+		(101,'zh','中文','zh@example.test','ldap','zh-TW',true), (102,'en','English','en@example.test','ldap','en',true)`)
 	exec(`INSERT INTO projects (id, key, name) VALUES (101,'MAIL','m')`)
 	exec(`INSERT INTO issue_types (id, project_id, name, kind) VALUES (101,101,'Task','standard')`)
 	exec(`INSERT INTO issues (id, project_id, type_id, key, summary, status_id) VALUES (101,101,101,'MAIL-1','主旨',1)`)

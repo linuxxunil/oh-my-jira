@@ -1,6 +1,12 @@
 package api_test
 
-import "testing"
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/linuxxunil/oh-my-jira/internal/notify"
+)
 
 func TestBoardCleanup(t *testing.T) {
 	e := withSearch(t)
@@ -42,4 +48,66 @@ func TestSprintOfHiddenBoard(t *testing.T) {
 	admin.must("POST", "/api/boards", map[string]any{"name": "祕密看板", "type": "scrum", "projectKey": "SEC"}, &board)
 	admin.must("POST", "/api/boards/"+itoa(board.ID)+"/sprints", map[string]any{}, &sprint)
 	amy.expect(400, "invalid_value", "PUT", "/api/issues/"+issue.Key+"/schedule", map[string]any{"sprint": sprint.ID})
+}
+
+func TestHistoryHidesInvisibleIssueKeys(t *testing.T) {
+	e := newEnv(t)
+	amy, _, types, _ := project(e)
+	admin := e.admin()
+	mine := amy.create(types["Task"], map[string]any{"summary": "看得到"})
+	admin.must("POST", "/api/projects", map[string]any{"key": "SEC", "name": "機密"}, nil)
+	var cfg struct {
+		Types []struct {
+			ID   int64
+			Name string
+		}
+	}
+	admin.must("GET", "/api/projects/SEC/config", nil, &cfg)
+	secType := map[string]int64{}
+	for _, v := range cfg.Types {
+		secType[v.Name] = v.ID
+	}
+	var epic, other struct {
+		ID  int64
+		Key string
+	}
+	admin.must("POST", "/api/issues", map[string]any{"projectKey": "SEC", "typeId": secType["Epic"], "fields": map[string]any{"summary": "祕密 epic"}}, &epic)
+	admin.must("POST", "/api/issues", map[string]any{"projectKey": "SEC", "typeId": secType["Task"], "fields": map[string]any{"summary": "祕密"}}, &other)
+	var lookups struct{ LinkTypes []struct{ ID int64 } }
+	admin.must("GET", "/api/lookups", nil, &lookups)
+	admin.must("POST", "/api/issues/"+mine.Key+"/links", map[string]any{"typeId": lookups.LinkTypes[0].ID, "targetKey": other.Key, "outward": true}, nil)
+	admin.must("PATCH", "/api/issues/"+mine.Key, map[string]any{"changes": map[string]any{"epicId": epic.ID}}, nil)
+
+	_, visible := admin.do("GET", "/api/issues/"+mine.Key+"/history", nil)
+	if !strings.Contains(visible, other.Key) || !strings.Contains(visible, epic.Key) {
+		t.Fatalf("管理員應看得到完整歷史：%s", visible)
+	}
+	_, hidden := amy.do("GET", "/api/issues/"+mine.Key+"/history", nil)
+	if strings.Contains(hidden, "SEC-") {
+		t.Errorf("歷史洩漏無權瀏覽的 issue 編號：%s", hidden)
+	}
+}
+
+func TestNoMailAfterAccessRevoked(t *testing.T) {
+	e := newEnv(t)
+	amy, _, types, ids := project(e)
+	admin := e.admin()
+	amy.create(types["Task"], map[string]any{"summary": "收回權限", "assigneeId": ids["bob"]})
+	var actors []struct {
+		ID     int64
+		UserID *int64 `json:"user_id"`
+	}
+	admin.must("GET", "/api/projects/ABC/actors", nil, &actors)
+	for _, a := range actors {
+		if a.UserID != nil && *a.UserID == ids["bob"] {
+			admin.must("DELETE", "/api/projects/ABC/actors/"+itoa(a.ID), nil, nil)
+		}
+	}
+	sender := &fakeSender{}
+	if err := notify.SendDue(context.Background(), e.pool, sender, "http://ohj.test"); err != nil {
+		t.Fatal(err)
+	}
+	if len(sender.sent) != 0 {
+		t.Errorf("權限收回後仍寄出：%q", sender.sent)
+	}
 }

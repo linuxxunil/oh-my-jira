@@ -10,6 +10,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/linuxxunil/oh-my-jira/internal/mail"
+	"github.com/linuxxunil/oh-my-jira/internal/perm"
+	"github.com/linuxxunil/oh-my-jira/internal/store"
 )
 
 var phrases = map[string]map[string]string{
@@ -25,19 +27,32 @@ func SendDue(ctx context.Context, pool *pgxpool.Pool, sender mail.Sender, baseUR
 	for range 200 {
 		done := false
 		err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-			var id int64
+			var id, userID, projectID int64
 			var event, to, locale, key, summary string
 			var actor *string
 			var attempts int
-			err := tx.QueryRow(ctx, `SELECT n.id, n.event, u.email, u.locale, i.key, i.summary, a.display_name, n.email_attempts
+			err := tx.QueryRow(ctx, `SELECT n.id, n.event, u.email, u.locale, i.key, i.summary, a.display_name, n.email_attempts, n.user_id, i.project_id
 				FROM notifications n JOIN users u ON u.id=n.user_id JOIN issues i ON i.id=n.issue_id LEFT JOIN users a ON a.id=n.actor_id
 				WHERE n.email_due <= now() ORDER BY n.email_due LIMIT 1 FOR UPDATE OF n SKIP LOCKED`).
-				Scan(&id, &event, &to, &locale, &key, &summary, &actor, &attempts)
+				Scan(&id, &event, &to, &locale, &key, &summary, &actor, &attempts, &userID, &projectID)
 			if errors.Is(err, pgx.ErrNoRows) {
 				done = true
 				return nil
 			}
 			if err != nil {
+				return err
+			}
+			// 排入後才停用或收回權限者不寄
+			u, err := store.New(tx).UserByID(ctx, userID)
+			if err != nil {
+				return err
+			}
+			set, err := perm.Load(ctx, tx, u)
+			if err != nil {
+				return err
+			}
+			if !u.Active || !set.Can(projectID, perm.Browse) {
+				_, err = tx.Exec(ctx, `UPDATE notifications SET email_due=NULL WHERE id=$1`, id)
 				return err
 			}
 			if phrases[locale] == nil {

@@ -211,3 +211,15 @@ func TestImportRequestsAreAdminOnly(t *testing.T) {
 	// 測試環境未設定總部網址
 	admin.expect(503, "hq_not_configured", "POST", "/api/admin/imports", map[string]any{"mode": "import", "projects": []string{"ABC"}})
 }
+
+func TestUnconfirmedRebuildCannotBeAssigned(t *testing.T) {
+	e := newEnv(t)
+	admin := e.admin()
+	admin.expect(200, "", "POST", "/api/projects", map[string]any{"key": "WF", "name": "WF"})
+	var id int64
+	if err := e.pool.QueryRow(context.Background(), `INSERT INTO workflows (name, definition, draft)
+		VALUES ('重建', '{"statuses":[1],"initial":1,"transitions":[]}', '{"statuses":[1],"initial":1,"transitions":[]}') RETURNING id`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	admin.expect(409, "workflow_unverified", "PUT", "/api/projects/WF/workflows", map[string]any{"typeId": nil, "workflowId": id})
+}

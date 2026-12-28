@@ -357,3 +357,42 @@ func (c *Client) LinkTypes(ctx context.Context, token string) ([]LinkType, error
 	err := c.get(ctx, token, "/rest/api/2/issueLinkType", nil, &out)
 	return out.Types, err
 }
+
+// ProjectStatuses 是一個 issue 類型的 workflow 所含狀態。
+type ProjectStatuses struct {
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	Subtask  bool     `json:"subtask"`
+	Statuses []Status `json:"statuses"`
+}
+
+type TransitionField struct {
+	Required bool `json:"required"`
+}
+
+type Transition struct {
+	ID     string                     `json:"id"`
+	Name   string                     `json:"name"`
+	To     Status                     `json:"to"`
+	Fields map[string]TransitionField `json:"fields"`
+}
+
+// IssueTransitions 是一張 issue 目前的狀態與服務帳號可執行的轉換。
+type IssueTransitions struct {
+	Fields struct {
+		Status Status `json:"status"`
+	} `json:"fields"`
+	Transitions []Transition `json:"transitions"`
+}
+
+func (c *Client) ProjectStatuses(ctx context.Context, token, key string) ([]ProjectStatuses, error) {
+	var out []ProjectStatuses
+	err := c.get(ctx, token, "/rest/api/2/project/"+url.PathEscape(key)+"/statuses", nil, &out)
+	return out, err
+}
+
+func (c *Client) Transitions(ctx context.Context, token, key string) (IssueTransitions, error) {
+	var out IssueTransitions
+	err := c.get(ctx, token, "/rest/api/2/issue/"+url.PathEscape(key), url.Values{"fields": {"status"}, "expand": {"transitions.fields"}}, &out)
+	return out, err
+}

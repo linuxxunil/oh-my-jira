@@ -480,6 +480,8 @@ const en: Record<keyof typeof zh, string> = {
   'admin.importJql': 'Scope JQL (empty = unresolved or updated within 2 years)',
   'admin.importPreview': 'Preview',
   'admin.importStart': 'Start import',
+  'admin.importWorkflow': 'Rebuild workflows',
+  'import.kind.workflow': 'Workflows',
   'admin.importRetry': 'Retry failed',
   'admin.importDetails': 'Details',
   'admin.importEstimate': '{issues} issues, {attachments} attachments ({size} MB)',

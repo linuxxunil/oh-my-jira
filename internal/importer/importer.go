@@ -288,6 +288,12 @@ func (s *Service) execute(ctx context.Context, run Run) error {
 	if j.meta, err = j.loadMetadata(ctx); err != nil {
 		return fmt.Errorf("讀取中繼資料: %w", err)
 	}
+	if run.Mode == "workflow" {
+		if err := j.workflows(ctx); err != nil {
+			return err
+		}
+		return j.save(ctx, Summary{Counts: j.counts})
+	}
 	for start := 0; ; {
 		page, err := s.HQ.Search(ctx, s.Token, scope, start, 100, "updated,security")
 		if err != nil {

@@ -61,7 +61,7 @@ function Backup() {
 }
 
 interface ImportRun {
-  id: number; mode: 'preview' | 'import'; projects: string[]; jql: string; status: string; createdAt: string; error: string
+  id: number; mode: 'preview' | 'import' | 'workflow'; projects: string[]; jql: string; status: string; createdAt: string; error: string
   summary: { counts?: Record<string, { ok: number; unchanged: number; skipped: number; failed: number }>; preview?: { issues: number; attachments: number; attachmentBytes: number } }
 }
 interface ImportItem { kind: string; key: string; outcome: string; reason: string }
@@ -108,16 +108,17 @@ function Imports() {
           <Input aria-label={t('admin.importJql')} placeholder={t('admin.importJql')} style={{ width: 360 }} value={jql} onChange={setJql} />
           <Button disabled={!keys.length} onClick={() => start('preview', keys, jql)}>{t('admin.importPreview')}</Button>
           <Button theme="solid" disabled={!keys.length} onClick={() => start('import', keys, jql)}>{t('admin.importStart')}</Button>
+          <Button disabled={!keys.length} onClick={() => start('workflow', keys, '')}>{t('admin.importWorkflow')}</Button>
         </div>
       )}
       {data.runs.map((r) => (
         <div key={r.id} style={{ marginTop: 12 }}>
           <div className="row">
-            <strong>#{r.id} {t(r.mode === 'preview' ? 'admin.importPreview' : 'admin.import')} · {r.projects.join(', ')}</strong>
+            <strong>#{r.id} {t(r.mode === 'preview' ? 'admin.importPreview' : r.mode === 'workflow' ? 'admin.importWorkflow' : 'admin.import')} · {r.projects.join(', ')}</strong>
             <span>{t(`import.status.${r.status}` as 'import.status.done')}</span>
             <span className="muted">{formatTime(r.createdAt)}</span>
-            {r.mode === 'import' && <Button size="small" onClick={() => setOpen(open === r.id ? null : r.id)}>{t('admin.importDetails')}</Button>}
-            {r.status === 'done' && Object.values(r.summary.counts ?? {}).some((c) => c.failed > 0) && <Button size="small" onClick={() => retry(r)}>{t('admin.importRetry')}</Button>}
+            {r.mode !== 'preview' && <Button size="small" onClick={() => setOpen(open === r.id ? null : r.id)}>{t('admin.importDetails')}</Button>}
+            {r.mode === 'import' && r.status === 'done' && Object.values(r.summary.counts ?? {}).some((c) => c.failed > 0) && <Button size="small" onClick={() => retry(r)}>{t('admin.importRetry')}</Button>}
           </div>
           {r.error && <div className="required">{['unauthorized', 'hq_not_configured'].includes(r.error) ? t(`import.reason.${r.error}` as 'import.reason.unauthorized') : r.error}</div>}
           {r.summary.preview && <div>{t('admin.importEstimate', { issues: r.summary.preview.issues, attachments: r.summary.preview.attachments, size: Math.ceil(r.summary.preview.attachmentBytes / 1048576) })}</div>}

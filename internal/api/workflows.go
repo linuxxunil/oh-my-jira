@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strconv"
@@ -275,6 +276,15 @@ func (s *server) putScheme(w http.ResponseWriter, r *http.Request) error {
 				if !mine {
 					return badRequest("invalid_value", "field", "typeId")
 				}
+			}
+			// 重建中尚未確認的流程沒有任何轉換，不可指定給專案
+			var unconfirmed bool
+			if err := tx.QueryRow(r.Context(), `SELECT draft IS NOT NULL AND jsonb_array_length(definition->'transitions')=0 FROM workflows WHERE id=$1`,
+				in.WorkflowID).Scan(&unconfirmed); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+			if unconfirmed {
+				return errCode(http.StatusConflict, "workflow_unverified")
 			}
 			if _, err := tx.Exec(r.Context(), `INSERT INTO workflow_schemes (project_id, issue_type_id, workflow_id) VALUES ($1,$2,$3)`, p.ID, in.TypeID, in.WorkflowID); err != nil {
 				return err

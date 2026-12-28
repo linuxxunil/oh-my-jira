@@ -29,7 +29,10 @@ type Server struct {
 	Priorities  []M
 	Resolutions []M
 	LinkTypes   []M
-	Files       map[string]string // 附件 ID → 內容
+	// TypeStatuses 依專案代碼；Transitions 依目前狀態 ID
+	TypeStatuses map[string][]M
+	Transitions  map[string][]M
+	Files        map[string]string // 附件 ID → 內容
 	// Fail 讓指定路徑回傳該狀態碼。
 	Fail map[string]int
 	// PageSize 是單頁上限（模擬總部縮小分頁）。
@@ -140,6 +143,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	case "issueLinkType":
 		reply(M{"issueLinkTypes": s.LinkTypes})
 	case "project":
+		if len(parts) == 3 && parts[2] == "statuses" {
+			reply(append([]M{}, s.TypeStatuses[parts[1]]...))
+			return
+		}
 		if p, ok := s.Projects[parts[len(parts)-1]]; ok {
 			reply(p)
 			return
@@ -176,6 +183,12 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if len(parts) == 2 {
+			if r.URL.Query().Get("expand") == "transitions.fields" {
+				status, _ := i.Fields["status"].(M)
+				id, _ := status["id"].(string)
+				reply(M{"fields": M{"status": status}, "transitions": append([]M{}, s.Transitions[id]...)})
+				return
+			}
 			reply(s.issue(i, r.URL.Query().Get("expand") == "changelog"))
 			return
 		}

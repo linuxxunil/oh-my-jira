@@ -327,3 +327,41 @@ func TestScope(t *testing.T) {
 		t.Error("應拒絕專案代碼")
 	}
 }
+
+func TestRebuildWorkflow(t *testing.T) {
+	e := setup(t)
+	open, review, closed := status("10", "Open", "new"), status("20", "In Review", "indeterminate"), status("30", "Closed", "done")
+	e.hq.TypeStatuses = map[string][]M{"ABC": {{"id": "tStory", "name": "Story", "statuses": []M{open, review, closed}}}}
+	e.hq.Transitions = map[string][]M{"20": {{"id": "31", "name": "結案", "to": closed, "fields": M{"resolution": M{"required": true}, "customfield_9": M{"required": true}}}}}
+	e.run("import")
+	run := e.run("workflow")
+	if run.Status != "done" || run.Summary.Counts["workflow"] == nil || run.Summary.Counts["workflow"].OK != 1 {
+		items, _ := e.s.Items(context.Background(), run.ID)
+		t.Fatalf("%+v %+v %s", run.Summary.Counts["workflow"], items, run.Error)
+	}
+	const draft = `FROM workflows WHERE name='ABC Story（總部重建）'`
+	// 已發布版本沒有轉換；草稿逐一標示證據
+	e.expect(`SELECT jsonb_array_length(definition->'transitions') `+draft, "0")
+	e.expect(`SELECT string_agg((t->>'name')||'|'||coalesce(t->>'unverified','false')||'|'||(t->>'evidence'), ';' ORDER BY t->>'name') FROM (SELECT jsonb_array_elements(draft->'transitions') t `+draft+`) x`,
+		"結案|false|總部可用轉換（取樣 ABC-2）;轉為 In Review|true|僅見於變更歷史（1 次）")
+	e.expect(`SELECT draft->'transitions'->0->'screen'->0->>'field' `+draft, "resolutionId")
+	e.expect(`SELECT name FROM statuses WHERE id=(SELECT (draft->>'initial')::bigint `+draft+`)`, "Open")
+	// Open、Closed 沒有取樣到可用轉換
+	e.expect(`SELECT jsonb_array_length(draft->'unverifiedStatuses') `+draft, "2")
+	items, err := e.s.Items(context.Background(), run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reasons []string
+	for _, i := range items {
+		reasons = append(reasons, i.Reason)
+	}
+	if !strings.Contains(strings.Join(reasons, ";"), "狀態「Closed」沒有任何離開的轉換") {
+		t.Fatal(reasons)
+	}
+	for _, r := range e.hq.Requests {
+		if !strings.HasPrefix(r, "GET ") {
+			t.Fatal("發出寫入請求", r)
+		}
+	}
+}

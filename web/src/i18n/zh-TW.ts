@@ -478,6 +478,8 @@ export default {
   'admin.importJql': '範圍 JQL（空白＝未結案與 2 年內更新）',
   'admin.importPreview': '預覽',
   'admin.importStart': '開始匯入',
+  'admin.importWorkflow': '重建 workflow',
+  'import.kind.workflow': 'Workflow',
   'admin.importRetry': '重試失敗項目',
   'admin.importDetails': '明細',
   'admin.importEstimate': '議題 {issues} 筆，附件 {attachments} 個（{size} MB）',

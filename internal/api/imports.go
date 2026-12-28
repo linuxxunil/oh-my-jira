@@ -30,7 +30,7 @@ func (s *server) requestImport(w http.ResponseWriter, r *http.Request) error {
 	if s.Cfg.HQBaseURL == "" {
 		return errCode(http.StatusServiceUnavailable, "hq_not_configured")
 	}
-	if in.Mode != "preview" && in.Mode != "import" {
+	if in.Mode != "preview" && in.Mode != "import" && in.Mode != "workflow" {
 		return badRequest("invalid_value", "field", "mode")
 	}
 	if _, err := importer.Scope(in.Projects, in.Jql); err != nil {

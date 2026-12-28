@@ -292,7 +292,7 @@ func (s *Service) execute(ctx context.Context, run Run) error {
 		return j.preview(ctx, scope)
 	}
 	// 重新執行同一批次時重新計數
-	if _, err := s.Pool.Exec(ctx, `DELETE FROM import_items WHERE run_id=$1`, run.ID); err != nil {
+	if _, err := s.Pool.Exec(ctx, `DELETE FROM import_items WHERE run_id=$1 AND outcome<>'done'`, run.ID); err != nil {
 		return err
 	}
 	if _, err := s.Pool.Exec(ctx, `UPDATE import_runs SET status='running' WHERE id=$1`, run.ID); err != nil {

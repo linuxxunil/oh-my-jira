@@ -56,7 +56,7 @@ func writeSetup(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	e.s.Writer, e.s.Env = writer, "uat"
-	e.exec(`UPDATE projects SET writeback=true, writeback_notify='accept' WHERE key='ABC'`)
+	e.exec(`UPDATE projects SET writeback=true, writeback_notify='accept', writeback_env='uat' WHERE key='ABC'`)
 	return e
 }
 
@@ -190,12 +190,13 @@ func TestWritebackGates(t *testing.T) {
 
 	// 正式環境只做登記為實測過的操作
 	e.s.Env = "prod"
+	e.exec(`UPDATE projects SET writeback_env='prod'`)
 	_, items := e.push("push")
 	contains(t, items, "update ABC-2 skipped op_unverified")
 
 	// 專案未開啟
 	e.s.Env = "uat"
-	e.exec(`UPDATE projects SET writeback=false`)
+	e.exec(`UPDATE projects SET writeback=false, writeback_env='uat'`)
 	_, items = e.push("push")
 	contains(t, items, "project ABC skipped project_writeback_off")
 
@@ -215,4 +216,60 @@ func TestWritebackGates(t *testing.T) {
 	if w := e.hq.Writes(); len(w) != 0 {
 		t.Fatal(w)
 	}
+}
+
+func TestWritebackAfterRestoreAndCopy(t *testing.T) {
+	e := writeSetup(t)
+	e.edit("ABC-2", `summary='  故事  '`) // 只差前後空白
+	_, items := e.push("push")
+	if w := e.hq.Writes(); len(w) != 0 {
+		t.Fatal("空白差異不應寫入", w, items)
+	}
+
+	// 正式資料複製到另一個環境：開關不沿用
+	e.edit("ABC-2", `summary='改'`)
+	e.exec(`UPDATE projects SET writeback_env='prod'`)
+	_, items = e.push("push")
+	contains(t, items, "project ABC skipped project_writeback_off")
+
+	// 備份還原後的暫停標記
+	e.exec(`UPDATE projects SET writeback_env='uat'`)
+	e.exec(`INSERT INTO app_state (key, value) VALUES ('writeback_hold', 'restored')`)
+	if run, _ := e.push("push"); run.Status != "failed" || run.Error != "writeback_paused" {
+		t.Fatal(run.Status, run.Error)
+	}
+	if w := e.hq.Writes(); len(w) != 0 {
+		t.Fatal(w)
+	}
+}
+
+func TestWritebackCreateAfterRestoreDoesNotDuplicate(t *testing.T) {
+	e := writeSetup(t)
+	e.exec(`INSERT INTO issues (project_id, type_id, key, summary, status_id, reporter_id, creator_id)
+		SELECT i.project_id, i.type_id, 'ABC-L1', '本地新增', (SELECT id FROM statuses WHERE hq_id='10'), $1, $1 FROM issues i WHERE i.key='ABC-2'`, e.admin)
+	id := e.query(`SELECT id FROM issues WHERE key='ABC-L1'`)
+	e.push("push")
+	e.expect(`SELECT key FROM issues WHERE id=`+id, "ABC-101")
+	// 模擬還原到建立之前的備份
+	e.exec(`DELETE FROM hq_base WHERE issue_id=` + id)
+	e.exec(`DELETE FROM issue_aliases WHERE issue_id=` + id)
+	e.exec(`UPDATE issues SET key='ABC-L1', hq_key=NULL, hq_id=NULL WHERE id=` + id)
+	writes := len(e.hq.Writes())
+	e.push("push")
+	e.expect(`SELECT key FROM issues WHERE id=`+id, "ABC-101")
+	for _, w := range e.hq.Writes()[writes:] {
+		if w == "POST /rest/api/2/issue" {
+			t.Fatal("重複建立")
+		}
+	}
+}
+
+func TestImportLeavesUnconfirmedCreateAlone(t *testing.T) {
+	e := writeSetup(t)
+	e.exec(`INSERT INTO hq_creates (issue_id, marker) SELECT id, 'ohj-pending' FROM issues WHERE key='ABC-2'`)
+	e.hq.Lock()
+	e.hq.Issues["ABC-9"] = newIssue("109", "ABC-9", "Story", "剛建立的", M{"labels": []string{"ohj-pending"}})
+	e.hq.Unlock()
+	e.run("import")
+	e.expect(`SELECT count(*) FROM issues WHERE hq_key='ABC-9'`, "0")
 }

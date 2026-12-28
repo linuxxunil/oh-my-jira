@@ -177,12 +177,33 @@ func (j *job) issue(ctx context.Context, found hq.Issue) error {
 		j.note(ctx, "issue", found.Key, "skipped", "restricted")
 		return nil
 	}
+	if id == 0 {
+		// 回寫建立中、尚未確認的 issue 由回寫認領，不另外匯入成第二份
+		var pending bool
+		if err := j.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM hq_creates WHERE marker=ANY($1))`, src.f.Labels).Scan(&pending); err != nil {
+			return err
+		}
+		if pending {
+			j.note(ctx, "issue", found.Key, "skipped", "create_unconfirmed")
+			return nil
+		}
+	}
 	project, ok := j.meta.projects[src.f.Project.Key]
 	if !ok {
 		return fmt.Errorf("專案 %s 未能建立", src.f.Project.Key)
 	}
 	complete := true
+	edited := false
 	err = pgx.BeginFunc(ctx, j.Pool, func(tx pgx.Tx) error {
+		if id != 0 && !refOnly {
+			// 讀取總部期間使用者可能改了這張：鎖住後再確認一次
+			if _, err := tx.Exec(ctx, `SELECT 1 FROM issues WHERE id=$1 FOR UPDATE`, id); err != nil {
+				return err
+			}
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM changes WHERE issue_id=$1 AND source='user')`, id).Scan(&edited); err != nil || edited {
+				return err
+			}
+		}
 		if id, err = j.writeIssue(ctx, tx, id, project, src); err != nil {
 			return err
 		}
@@ -190,6 +211,10 @@ func (j *job) issue(ctx context.Context, found hq.Issue) error {
 	})
 	if err != nil {
 		return err
+	}
+	if edited {
+		j.note(ctx, "issue", found.Key, "skipped", "local_changes")
+		return nil
 	}
 	// 以下需要額外讀取總部，逐項處理；任何一項失敗時下次重跑會再試
 	if err := j.relations(ctx, id, src); err != nil {

@@ -534,6 +534,8 @@ const en: Record<keyof typeof zh, string> = {
   'error.writeback_off': 'Write-back is not enabled for this deployment (OHJ_HQ_WRITE)',
   'error.writeback_paused': 'Write-back is paused',
   'error.project_writeback_off': 'Write-back is off for the project',
+  'admin.restoreHold': 'Restored from backup; write-back is held. Run a preview and compare with HQ before releasing.',
+  'admin.releaseHold': 'Reconciled; release',
   'import.status.queued': 'Queued',
   'import.status.running': 'Running',
   'import.status.done': 'Done',

@@ -60,7 +60,7 @@
 
 還原腳本在沒有追到最新的歸檔日誌時會失敗。只有確認可以接受遺失時，才設 `OHJ_RESTORE_ACCEPT_PARTIAL=true`。
 
-還原會記錄「暫停回寫」標記（`app_state.writeback_hold`）。總部同步功能完成後，必須先對帳才能解除。
+還原會記錄「暫停回寫」標記（`app_state.writeback_hold`）。回寫在解除前不會寫入總部；解除方式見 [hq-writeback.md](hq-writeback.md)。
 
 ## 演練紀錄
 

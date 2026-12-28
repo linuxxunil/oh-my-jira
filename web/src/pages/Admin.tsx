@@ -137,7 +137,7 @@ function Imports() {
 const modeLabels = { preview: 'admin.importPreview', import: 'admin.import', workflow: 'admin.importWorkflow', push_preview: 'admin.pushPreview', push: 'admin.push' } as const
 
 interface WritebackStatus {
-  env: string; enabled: boolean; verifiedOps: string[]; paused: boolean; reason: string
+  env: string; enabled: boolean; verifiedOps: string[]; paused: boolean; restoreHold: boolean; reason: string
   projects: { key: string; name: string; writeback: boolean; notify: string | null }[]
   unconfirmed: { key: string; attemptedAt: string }[]
 }
@@ -161,6 +161,12 @@ function Writeback() {
         <Switch aria-label={t('admin.writebackPause')} checked={data.paused} onChange={(paused) => act(() => api('/admin/writeback', { method: 'PUT', body: { paused } }), ...refresh)} />
         <span>{t('admin.writebackPause')}{data.paused && data.reason ? `：${data.reason}` : ''}</span>
       </div>
+      {data.restoreHold && (
+        <div className="row">
+          <span className="required">{t('admin.restoreHold')}</span>
+          <Button size="small" onClick={() => act(() => api('/admin/writeback', { method: 'PUT', body: { releaseHold: true } }), ...refresh)}>{t('admin.releaseHold')}</Button>
+        </div>
+      )}
       <table className="grid">
         <thead><tr><th>{t('nav.projects')}</th><th>{t('admin.writebackNotify')}</th><th>{t('admin.writebackEnable')}</th><th /></tr></thead>
         <tbody>
@@ -178,7 +184,7 @@ function Writeback() {
                   onChange={(enabled) => act(() => api(`/admin/writeback/projects/${p.key}`, { method: 'PUT', body: { enabled, notify: choice } }), ...refresh)} /></td>
                 <td className="row">
                   <Button size="small" onClick={() => run('push_preview', p.key)}>{t('admin.pushPreview')}</Button>
-                  <Button size="small" disabled={!data.enabled || data.paused || !p.writeback} onClick={() => run('push', p.key)}>{t('admin.push')}</Button>
+                  <Button size="small" disabled={!data.enabled || data.paused || data.restoreHold || !p.writeback} onClick={() => run('push', p.key)}>{t('admin.push')}</Button>
                 </td>
               </tr>
             )

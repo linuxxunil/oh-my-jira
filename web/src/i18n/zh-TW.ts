@@ -532,6 +532,8 @@ export default {
   'error.writeback_off': '此部署未開啟回寫（OHJ_HQ_WRITE）',
   'error.writeback_paused': '回寫已暫停',
   'error.project_writeback_off': '專案未開啟回寫',
+  'admin.restoreHold': '資料庫曾從備份還原，回寫暫停中。解除前請先回寫預覽並與總部核對。',
+  'admin.releaseHold': '已對帳，解除暫停',
   'import.status.queued': '排隊中',
   'import.status.running': '執行中',
   'import.status.done': '完成',

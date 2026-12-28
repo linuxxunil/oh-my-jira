@@ -79,7 +79,8 @@ func (s *server) pushAllowed(ctx context.Context, projects []string) error {
 	}
 	var paused bool
 	var enabled int
-	if err := s.Pool.QueryRow(ctx, `SELECT paused, (SELECT count(*) FROM projects WHERE key=ANY($1) AND writeback) FROM hq_writeback`, projects).
+	if err := s.Pool.QueryRow(ctx, `SELECT paused OR EXISTS(SELECT 1 FROM app_state WHERE key='writeback_hold'),
+		(SELECT count(*) FROM projects WHERE key=ANY($1) AND writeback AND writeback_env=$2) FROM hq_writeback`, projects, string(s.Cfg.Env)).
 		Scan(&paused, &enabled); err != nil {
 		return err
 	}
@@ -105,12 +106,13 @@ type pendingCreate struct {
 }
 
 func (s *server) writebackStatus(w http.ResponseWriter, r *http.Request) error {
-	var paused bool
+	var paused, hold bool
 	var reason string
-	if err := s.Pool.QueryRow(r.Context(), `SELECT paused, reason FROM hq_writeback`).Scan(&paused, &reason); err != nil {
+	if err := s.Pool.QueryRow(r.Context(), `SELECT paused, reason, EXISTS(SELECT 1 FROM app_state WHERE key='writeback_hold') FROM hq_writeback`).
+		Scan(&paused, &reason, &hold); err != nil {
 		return err
 	}
-	projects, err := list[writebackProject](s, r, `SELECT key, name, writeback, writeback_notify FROM projects WHERE hq_id IS NOT NULL ORDER BY key`)
+	projects, err := list[writebackProject](s, r, `SELECT key, name, writeback AND writeback_env IS NOT DISTINCT FROM $1, writeback_notify FROM projects WHERE hq_id IS NOT NULL ORDER BY key`, string(s.Cfg.Env))
 	if err != nil {
 		return err
 	}
@@ -123,13 +125,21 @@ func (s *server) writebackStatus(w http.ResponseWriter, r *http.Request) error {
 		ops = []string{}
 	}
 	return ok(w, map[string]any{"env": s.Cfg.Env, "enabled": s.Cfg.Env != config.Dev && s.Cfg.HQWrite, "verifiedOps": ops,
-		"paused": paused, "reason": reason, "projects": projects, "unconfirmed": pending})
+		"paused": paused, "restoreHold": hold, "reason": reason, "projects": projects, "unconfirmed": pending})
 }
 
 func (s *server) pauseWriteback(w http.ResponseWriter, r *http.Request) error {
-	var in struct{ Paused bool }
+	var in struct {
+		Paused bool
+		// ReleaseHold 表示管理員已在備份還原後對過帳
+		ReleaseHold bool
+	}
 	if err := readJSON(r, &in); err != nil {
 		return err
+	}
+	if in.ReleaseHold {
+		_, err := s.Pool.Exec(r.Context(), `DELETE FROM app_state WHERE key='writeback_hold'`)
+		return done(w, err)
 	}
 	reason := ""
 	if in.Paused {
@@ -155,8 +165,8 @@ func (s *server) setProjectWriteback(w http.ResponseWriter, r *http.Request) err
 	if in.Enabled {
 		notify = &in.Notify
 	}
-	tag, err := s.Pool.Exec(r.Context(), `UPDATE projects SET writeback=$2, writeback_notify=$3, writeback_by=$4, writeback_at=now()
-		WHERE key=$1 AND hq_id IS NOT NULL`, chi.URLParam(r, "key"), in.Enabled, notify, currentUser(r).ID)
+	tag, err := s.Pool.Exec(r.Context(), `UPDATE projects SET writeback=$2, writeback_notify=$3, writeback_by=$4, writeback_at=now(), writeback_env=$5
+		WHERE key=$1 AND hq_id IS NOT NULL`, chi.URLParam(r, "key"), in.Enabled, notify, currentUser(r).ID, string(s.Cfg.Env))
 	if err == nil && tag.RowsAffected() == 0 {
 		return errNotFound
 	}

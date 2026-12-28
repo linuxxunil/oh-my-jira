@@ -47,7 +47,8 @@ var pushFields = []string{"summary", "description", "environment", "priority", "
 const unmapped = "\x00"
 
 func text(s string) string {
-	return annotation.ReplaceAllString(strings.ReplaceAll(s, "\r\n", "\n"), "")
+	// 總部可能修掉前後空白；不視為差異，避免每次都重寫
+	return strings.TrimSpace(annotation.ReplaceAllString(strings.ReplaceAll(s, "\r\n", "\n"), ""))
 }
 
 func joined(list []string) string {
@@ -80,7 +81,7 @@ func remoteValues(f fields) values {
 		components = append(components, c.ID)
 	}
 	v := values{
-		"summary": f.Summary, "description": text(f.Description), "environment": text(f.Environment),
+		"summary": text(f.Summary), "description": text(f.Description), "environment": text(f.Environment),
 		"labels": joined(plainLabels(f.Labels)), "duedate": f.Duedate,
 		"components": joined(components), "fixVersions": ids(f.FixVersions), "versions": ids(f.Versions),
 	}
@@ -149,7 +150,7 @@ func (j *job) local(ctx context.Context, id int64) (local, error) {
 		}
 		return strings.ToLower(*v)
 	}
-	l.values = values{"summary": summary, "description": text(description), "environment": text(environment), "duedate": duedate,
+	l.values = values{"summary": text(summary), "description": text(description), "environment": text(environment), "duedate": duedate,
 		"labels": joined(plainLabels(labels)), "priority": opt(priority), "assignee": opt(assignee)}
 	if l.values["components"], err = j.refs(ctx, `SELECT c.hq_id FROM issue_components x JOIN components c ON c.id=x.component_id WHERE x.issue_id=$1`, id); err != nil {
 		return l, err
@@ -209,7 +210,7 @@ func (j *job) stop(ctx context.Context) error {
 		return nil
 	}
 	var paused bool
-	if err := j.Pool.QueryRow(ctx, `SELECT paused FROM hq_writeback`).Scan(&paused); err != nil {
+	if err := j.Pool.QueryRow(ctx, `SELECT paused OR EXISTS(SELECT 1 FROM app_state WHERE key='writeback_hold') FROM hq_writeback`).Scan(&paused); err != nil {
 		return err
 	}
 	if paused {
@@ -241,7 +242,7 @@ func (j *job) writeback(ctx context.Context) error {
 		var t target
 		var enabled bool
 		var notify *string
-		err := j.Pool.QueryRow(ctx, `SELECT id, key, writeback, writeback_notify FROM projects WHERE key=$1 AND hq_id IS NOT NULL`, key).
+		err := j.Pool.QueryRow(ctx, `SELECT id, key, writeback AND writeback_env IS NOT DISTINCT FROM $2, writeback_notify FROM projects WHERE key=$1 AND hq_id IS NOT NULL`, key, j.Env).
 			Scan(&t.project, &t.projKey, &enabled, &notify)
 		if errors.Is(err, pgx.ErrNoRows) {
 			j.note(ctx, "project", key, "failed", "尚未匯入此專案")
@@ -449,7 +450,9 @@ func (j *job) update(ctx context.Context, t target, l local, r remote, changed [
 	switch {
 	case err == nil:
 		done = changed
-	case errors.As(err, &rejected) && len(changed) > 1:
+	case errors.As(err, &rejected) && len(changed) == 1:
+		j.note(ctx, "update", t.key, "failed", changed[0]+": "+err.Error())
+	case errors.As(err, &rejected):
 		// 逐欄重送，讓沒有權限的欄位不影響其他欄位
 		for _, f := range changed {
 			if err := send([]string{f}); err != nil {
@@ -768,6 +771,13 @@ func (j *job) create(ctx context.Context, t target) error {
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
+	// 沒有送出紀錄也先搜尋：資料庫從備份還原後，紀錄可能比總部舊
+	if found, err := j.search(ctx, t, marker); err != nil || len(found) > 0 {
+		if err != nil {
+			return err
+		}
+		return j.adopt(ctx, t, marker)
+	}
 	if _, err := j.Pool.Exec(ctx, `INSERT INTO hq_creates (issue_id, marker) VALUES ($1,$2)`, t.id, marker); err != nil {
 		return err
 	}
@@ -786,18 +796,23 @@ func (j *job) create(ctx context.Context, t target) error {
 	return j.link(ctx, t, hqID, key)
 }
 
+func (j *job) search(ctx context.Context, t target, marker string) ([]hq.Issue, error) {
+	page, err := j.HQ.Search(ctx, j.Token, fmt.Sprintf(`project in ("%s") AND labels = "%s"`, t.projKey, marker), 0, 2, "summary")
+	return page.Issues, err
+}
+
 // adopt 以標記搜尋前次可能已建立的 issue。
 func (j *job) adopt(ctx context.Context, t target, marker string) error {
-	page, err := j.HQ.Search(ctx, j.Token, fmt.Sprintf(`project in ("%s") AND labels = "%s"`, t.projKey, marker), 0, 2, "summary")
+	found, err := j.search(ctx, t, marker)
 	if err != nil {
 		return err
 	}
-	switch len(page.Issues) {
+	switch len(found) {
 	case 0:
 		j.note(ctx, "create", t.key, "conflict", "create_unconfirmed")
 		return nil
 	case 1:
-		return j.link(ctx, t, page.Issues[0].ID, page.Issues[0].Key)
+		return j.link(ctx, t, found[0].ID, found[0].Key)
 	}
 	j.note(ctx, "create", t.key, "conflict", "create_duplicate")
 	return j.pause(ctx, "偵測到總部重複建立："+t.key)
@@ -815,6 +830,10 @@ func (j *job) link(ctx context.Context, t target, hqID, key string) error {
 		// 對照與基準同一交易寫入；基準先留空，下面讀到總部內容後補上
 		_, err := tx.Exec(ctx, `INSERT INTO hq_base (issue_id, hq_updated, complete, data) VALUES ($1,'',false,'{}')
 			ON CONFLICT (issue_id) DO NOTHING`, t.id)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `DELETE FROM hq_creates WHERE issue_id=$1`, t.id)
 		return err
 	})
 	if err != nil {
@@ -830,9 +849,6 @@ func (j *job) link(ctx context.Context, t target, hqID, key string) error {
 		return err
 	}
 	if _, err := j.Pool.Exec(ctx, `UPDATE hq_base SET data=$2 WHERE issue_id=$1`, t.id, data); err != nil {
-		return err
-	}
-	if _, err := j.Pool.Exec(ctx, `DELETE FROM hq_creates WHERE issue_id=$1`, t.id); err != nil {
 		return err
 	}
 	j.note(ctx, "create", key, "done", t.key)

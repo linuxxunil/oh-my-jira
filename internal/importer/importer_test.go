@@ -365,3 +365,38 @@ func TestRebuildWorkflow(t *testing.T) {
 		}
 	}
 }
+
+func TestImportBoards(t *testing.T) {
+	e := setup(t)
+	columns := []M{{"name": "待辦", "statuses": []M{{"id": "10"}}}, {"name": "審查", "statuses": []M{{"id": "20"}}, "max": 3}}
+	sprint := func(id int, name, state string) M {
+		return M{"id": id, "name": name, "state": state, "originBoardId": 1, "startDate": when, "endDate": when, "goal": "g"}
+	}
+	e.hq.Boards = []M{{"id": 1, "name": "團隊看板", "type": "scrum", "project": "ABC", "filter": "f1", "columns": columns,
+		"sprints": []M{sprint(11, "舊", "closed"), sprint(12, "現在", "active"), sprint(13, "下一個", "future")},
+		"issues":  []string{"ABC-3", "ABC-2", "ABC-1"}},
+		{"id": 2, "name": "壞篩選", "type": "kanban", "project": "ABC", "filter": "missing", "columns": columns, "issues": []string{}}}
+	e.hq.Filters = map[string]string{"f1": "project = ABC ORDER BY Rank"}
+	e.hq.Sprint = map[string][]string{"11": {"ABC-1", "ABC-2"}, "12": {"ABC-2"}, "13": {"ABC-3"}}
+	run := e.run("import")
+	if run.Status != "done" || run.Summary.Counts["board"] == nil || run.Summary.Counts["board"].OK != 2 || run.Summary.Counts["sprint"].OK != 3 {
+		items, _ := e.s.Items(context.Background(), run.ID)
+		t.Fatalf("%+v %+v %s", run.Summary.Counts, items, run.Error)
+	}
+	e.expect(`SELECT jql FROM filters f JOIN boards b ON b.filter_id=f.id WHERE b.name='團隊看板'`, "project = ABC ORDER BY Rank")
+	e.expect(`SELECT jql FROM filters f JOIN boards b ON b.filter_id=f.id WHERE b.name='壞篩選'`, "project = ABC")
+	e.expect(`SELECT columns->1->>'wipLimit' FROM boards WHERE name='團隊看板'`, "3")
+	e.expect(`SELECT string_agg(i.key||'='||coalesce(s.name,''), ',' ORDER BY i.key) FROM issues i LEFT JOIN sprints s ON s.id=i.sprint_id WHERE i.key LIKE 'ABC-%'`,
+		"ABC-1=舊,ABC-2=現在,ABC-3=下一個")
+	e.expect(`SELECT string_agg(key, ',' ORDER BY rank) FROM issues WHERE key LIKE 'ABC-%'`, "ABC-3,ABC-2,ABC-1")
+
+	// 重跑：看板不覆蓋本地設定，sprint 不重複
+	if _, err := e.pool.Exec(context.Background(), `UPDATE boards SET name='本地改名' WHERE name='團隊看板'`); err != nil {
+		t.Fatal(err)
+	}
+	e.run("import")
+	e.expect(`SELECT count(*) FROM boards`, "2")
+	e.expect(`SELECT count(*) FROM sprints`, "3")
+	e.expect(`SELECT count(*) FROM boards WHERE name='本地改名'`, "1")
+	e.expect(`SELECT string_agg(key, ',' ORDER BY rank) FROM issues WHERE key LIKE 'ABC-%'`, "ABC-3,ABC-2,ABC-1")
+}

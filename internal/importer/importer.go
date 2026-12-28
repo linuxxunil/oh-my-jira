@@ -33,6 +33,8 @@ type Service struct {
 	Location *time.Location
 	Mail     mail.Sender
 	OpsEmail string
+	// CheckJQL 檢查總部篩選條件本地能否執行；nil 代表不檢查。
+	CheckJQL func(context.Context, string) error
 	Now      func() time.Time
 }
 
@@ -320,9 +322,13 @@ func (s *Service) execute(ctx context.Context, run Run) error {
 			return err
 		}
 		if len(page.Issues) == 0 || start >= page.Total {
-			return nil
+			break
 		}
 	}
+	if err := j.agile(ctx); err != nil {
+		return err
+	}
+	return j.save(ctx, Summary{Counts: j.counts})
 }
 
 func (j *job) preview(ctx context.Context, scope string) error {

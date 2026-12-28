@@ -396,3 +396,106 @@ func (c *Client) Transitions(ctx context.Context, token, key string) (IssueTrans
 	err := c.get(ctx, token, "/rest/api/2/issue/"+url.PathEscape(key), url.Values{"fields": {"status"}, "expand": {"transitions.fields"}}, &out)
 	return out, err
 }
+
+// 以下為 Jira Software 的 Agile API（唯讀）。
+
+type AgileBoard struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+	Type string `json:"type"`
+}
+
+type BoardColumn struct {
+	Name     string `json:"name"`
+	Statuses []struct {
+		ID string `json:"id"`
+	} `json:"statuses"`
+	Max int `json:"max"`
+}
+
+type BoardConfig struct {
+	Filter struct {
+		ID string `json:"id"`
+	} `json:"filter"`
+	ColumnConfig struct {
+		Columns []BoardColumn `json:"columns"`
+	} `json:"columnConfig"`
+}
+
+type AgileSprint struct {
+	ID            int64  `json:"id"`
+	Name          string `json:"name"`
+	Goal          string `json:"goal"`
+	State         string `json:"state"`
+	StartDate     string `json:"startDate"`
+	EndDate       string `json:"endDate"`
+	CompleteDate  string `json:"completeDate"`
+	OriginBoardID int64  `json:"originBoardId"`
+}
+
+// values 讀取 {isLast, values} 形式的分頁清單。
+func values[T any](ctx context.Context, c *Client, token, path string, query url.Values) ([]T, error) {
+	var out []T
+	for {
+		q := url.Values{"startAt": {strconv.Itoa(len(out))}, "maxResults": {"50"}}
+		for k, v := range query {
+			q[k] = v
+		}
+		var page struct {
+			IsLast bool `json:"isLast"`
+			Values []T  `json:"values"`
+		}
+		if err := c.get(ctx, token, path, q, &page); err != nil {
+			return nil, err
+		}
+		out = append(out, page.Values...)
+		if page.IsLast || len(page.Values) == 0 {
+			return out, nil
+		}
+	}
+}
+
+func (c *Client) Boards(ctx context.Context, token, project string) ([]AgileBoard, error) {
+	return values[AgileBoard](ctx, c, token, "/rest/agile/1.0/board", url.Values{"projectKeyOrId": {project}})
+}
+
+func (c *Client) BoardConfig(ctx context.Context, token string, board int64) (BoardConfig, error) {
+	var out BoardConfig
+	err := c.get(ctx, token, fmt.Sprintf("/rest/agile/1.0/board/%d/configuration", board), nil, &out)
+	return out, err
+}
+
+func (c *Client) FilterJQL(ctx context.Context, token, id string) (string, error) {
+	var out struct {
+		JQL string `json:"jql"`
+	}
+	err := c.get(ctx, token, "/rest/api/2/filter/"+url.PathEscape(id), nil, &out)
+	return out.JQL, err
+}
+
+func (c *Client) Sprints(ctx context.Context, token string, board int64) ([]AgileSprint, error) {
+	return values[AgileSprint](ctx, c, token, fmt.Sprintf("/rest/agile/1.0/board/%d/sprint", board), nil)
+}
+
+// IssueKeys 依回傳順序（排序由總部決定）列出 board 或 sprint 的 issue 編號；path 例如 "board/1"。
+func (c *Client) IssueKeys(ctx context.Context, token, path string) ([]string, error) {
+	var keys []string
+	for {
+		var page struct {
+			Total  int `json:"total"`
+			Issues []struct {
+				Key string `json:"key"`
+			} `json:"issues"`
+		}
+		q := url.Values{"startAt": {strconv.Itoa(len(keys))}, "maxResults": {"100"}, "fields": {"key"}}
+		if err := c.get(ctx, token, "/rest/agile/1.0/"+path+"/issue", q, &page); err != nil {
+			return nil, err
+		}
+		for _, i := range page.Issues {
+			keys = append(keys, i.Key)
+		}
+		if len(page.Issues) == 0 || len(keys) >= page.Total {
+			return keys, nil
+		}
+	}
+}

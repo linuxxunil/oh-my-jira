@@ -30,6 +30,21 @@ func (s *Service) Search(ctx context.Context, a issue.Actor, text, cursor string
 	return s.Run(ctx, a, q, cursor, size, nil)
 }
 
+// Validate 檢查查詢本地能否執行（語法、支援的欄位與值），不實際查詢。
+func (s *Service) Validate(ctx context.Context, text string) error {
+	q, err := jql.Parse(text)
+	if err != nil {
+		return err
+	}
+	// 只檢查能否編譯，以管理員身分解析名稱，不回傳任何資料
+	c := &compiler{s: s, ctx: ctx, a: issue.Actor{Perms: perm.Set{Admin: true}}, now: time.Now()}
+	if _, err := c.compile(q.Where); err != nil {
+		return err
+	}
+	_, err = sorting(q.Order)
+	return err
+}
+
 // Run 執行已解析的查詢；within 非 nil 時只在這些 issue 中查詢。
 func (s *Service) Run(ctx context.Context, a issue.Actor, q jql.Query, cursor string, size int, within []int64) (Page, error) {
 	page := Page{IDs: []int64{}}

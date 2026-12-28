@@ -158,6 +158,9 @@ func (a *App) RunWorker(ctx context.Context) error {
 		}
 		imports := &importer.Service{Pool: a.Pool, HQ: a.HQ, Token: a.Cfg.HQServiceToken, Files: a.Cfg.AttachmentDir,
 			Window: a.Cfg.HQWindow, Location: location, Mail: a.Mail, OpsEmail: a.Cfg.OpsEmail}
+		if search := a.Search(); search != nil {
+			imports.CheckJQL = search.Validate
+		}
 		tasks = append(tasks, jobs.Task{Name: "hq-import", Every: 5 * time.Second, Run: imports.RunPending})
 	}
 	if s := a.Search(); s != nil {

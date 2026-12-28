@@ -223,3 +223,21 @@ func TestUnconfirmedRebuildCannotBeAssigned(t *testing.T) {
 	}
 	admin.expect(409, "workflow_unverified", "PUT", "/api/projects/WF/workflows", map[string]any{"typeId": nil, "workflowId": id})
 }
+
+// 匯入看板時用來檢查總部篩選條件本地能否執行。
+func TestJQLValidate(t *testing.T) {
+	e := newEnv(t)
+	admin := e.admin()
+	admin.expect(200, "", "POST", "/api/projects", map[string]any{"key": "ABC", "name": "ABC"})
+	ctx := context.Background()
+	for _, good := range []string{"project = ABC ORDER BY Rank", "project = ABC AND assignee = currentUser() AND sprint in openSprints()", "project = ABC AND resolution IS EMPTY"} {
+		if err := e.search.Validate(ctx, good); err != nil {
+			t.Error(good, err)
+		}
+	}
+	for _, bad := range []string{"project = NOPE", "issueFunction in subtasksOf('x')", "project = "} {
+		if err := e.search.Validate(ctx, bad); err == nil {
+			t.Error("應回報不支援", bad)
+		}
+	}
+}

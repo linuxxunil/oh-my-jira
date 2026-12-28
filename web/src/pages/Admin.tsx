@@ -69,7 +69,7 @@ interface ImportItem { kind: string; key: string; outcome: string; reason: strin
 function ImportItems({ run }: { run: ImportRun }) {
   const { t } = useT()
   const items = useQuery({ queryKey: ['import-items', run.id, run.status], queryFn: () => api<ImportItem[]>(`/admin/imports/${run.id}`) }).data
-  const reason = (r: string) => (['restricted', 'now_restricted', 'local_changes'].includes(r) ? t(`import.reason.${r}` as 'import.reason.restricted') : r)
+  const reason = (r: string) => (['restricted', 'now_restricted', 'local_changes', 'structure_manual'].includes(r) ? t(`import.reason.${r}` as 'import.reason.restricted') : r)
   return (
     <table className="grid">
       <tbody>{items?.map((i, n) => <tr key={n}><td>{i.key}</td><td>{t(`import.kind.${i.kind}` as 'import.kind.issue')}</td><td>{reason(i.reason)}</td></tr>)}</tbody>

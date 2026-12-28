@@ -48,5 +48,6 @@ make e2e    # Playwright 端對端測試
 - `docs/jql.md`：支援的 JQL 語法
 - `docs/hq-import.md`：總部匯入（尚未對真實總部實測）
 - `docs/workflow-verification.md`：workflow 重建與驗收
+- `docs/structure-rebuild.md`：手動重建 Structure
 - `docs/load-test.md`：負載測試方式與結果
 - `openspec/changes/add-local-jira-system/`：規格、設計與工作清單

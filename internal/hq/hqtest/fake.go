@@ -3,6 +3,7 @@ package hqtest
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -32,7 +33,11 @@ type Server struct {
 	// TypeStatuses 依專案代碼；Transitions 依目前狀態 ID
 	TypeStatuses map[string][]M
 	Transitions  map[string][]M
-	Files        map[string]string // 附件 ID → 內容
+	// Boards 的欄位：id、name、type、project、filter、columns、sprints、issues
+	Boards  []M
+	Filters map[string]string // filter ID → JQL
+	Sprint  map[string][]string
+	Files   map[string]string // 附件 ID → 內容
 	// Fail 讓指定路徑回傳該狀態碼。
 	Fail map[string]int
 	// PageSize 是單頁上限（模擬總部縮小分頁）。
@@ -117,6 +122,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(code)
 		return
 	}
+	if path, ok := strings.CutPrefix(r.URL.Path, "/rest/agile/1.0/"); ok {
+		s.agile(w, r, strings.Split(path, "/"), reply)
+		return
+	}
 	path, api := strings.CutPrefix(r.URL.Path, "/rest/api/2/")
 	if !api {
 		if id, ok := strings.CutPrefix(r.URL.Path, "/secure/attachment/"); ok {
@@ -130,6 +139,12 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	parts := strings.Split(path, "/")
 	switch parts[0] {
+	case "filter":
+		if jql, ok := s.Filters[parts[1]]; ok {
+			reply(M{"jql": jql})
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
 	case "myself":
 		reply(M{"name": "svc"})
 	case "field":
@@ -203,6 +218,56 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			reply(append([]M{}, i.RemoteLinks...))
 		default:
 			w.WriteHeader(http.StatusNotFound)
+		}
+	default:
+		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+func (s *Server) agile(w http.ResponseWriter, r *http.Request, parts []string, reply func(any)) {
+	board := func(id string) M {
+		for _, b := range s.Boards {
+			if fmt.Sprint(b["id"]) == id {
+				return b
+			}
+		}
+		return nil
+	}
+	issues := func(keys []string) {
+		items := []M{}
+		for _, k := range keys {
+			items = append(items, M{"key": k})
+		}
+		found, total := page(items, r, s.PageSize)
+		reply(M{"issues": found, "total": total})
+	}
+	list := func(items []M) {
+		found, total := page(items, r, s.PageSize)
+		start, _ := strconv.Atoi(r.URL.Query().Get("startAt"))
+		reply(M{"values": found, "isLast": start+len(found) >= total})
+	}
+	switch {
+	case len(parts) == 1 && parts[0] == "board":
+		var found []M
+		for _, b := range s.Boards {
+			if b["project"] == r.URL.Query().Get("projectKeyOrId") {
+				found = append(found, M{"id": b["id"], "name": b["name"], "type": b["type"]})
+			}
+		}
+		list(found)
+	case len(parts) == 3 && parts[0] == "sprint" && parts[2] == "issue":
+		issues(s.Sprint[parts[1]])
+	case len(parts) == 3 && parts[0] == "board" && board(parts[1]) != nil:
+		b := board(parts[1])
+		switch parts[2] {
+		case "configuration":
+			reply(M{"filter": M{"id": b["filter"]}, "columnConfig": M{"columns": b["columns"]}})
+		case "sprint":
+			sprints, _ := b["sprints"].([]M)
+			list(sprints)
+		case "issue":
+			keys, _ := b["issues"].([]string)
+			issues(keys)
 		}
 	default:
 		w.WriteHeader(http.StatusNotFound)

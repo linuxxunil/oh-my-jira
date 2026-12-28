@@ -43,6 +43,13 @@ type Server struct {
 	// PageSize 是單頁上限（模擬總部縮小分頁）。
 	PageSize int
 	Requests []string
+	// Writable 開啟後接受建立、修改、留言與轉換。
+	Writable bool
+	// Lose 讓符合「方法 路徑」的寫入照常生效但回應 500（模擬回應遺失）。
+	Lose map[string]bool
+	// ReadOnlyFields 出現在修改請求時整筆回 400。
+	ReadOnlyFields map[string]bool
+	created        int
 }
 
 type Issue struct {
@@ -110,7 +117,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(v)
 	}
-	if r.Method != http.MethodGet {
+	if r.Method != http.MethodGet && !s.Writable {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
@@ -138,6 +145,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	parts := strings.Split(path, "/")
+	if r.Method != http.MethodGet {
+		s.write(w, r, parts)
+		return
+	}
 	switch parts[0] {
 	case "filter":
 		if jql, ok := s.Filters[parts[1]]; ok {
@@ -185,6 +196,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		for _, k := range keys {
 			i := s.Issues[k]
 			project, _, _ := strings.Cut(k, "-")
+			if m := label.FindStringSubmatch(jql); m != nil && !hasLabel(i, m[1]) {
+				continue
+			}
 			if !i.OutOfScope && slices.Contains(projects, project) && (only == nil || slices.Contains(only, k)) {
 				found = append(found, s.issue(i, false))
 			}

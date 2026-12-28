@@ -489,7 +489,7 @@ func (j *job) writeChildren(ctx context.Context, tx pgx.Tx, id int64, src source
 			updated = created
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO comments (issue_id, author_id, body, created_at, updated_at, hq_id) VALUES ($1,$2,$3,$4,$5,$6)
-			ON CONFLICT (hq_id) WHERE hq_id IS NOT NULL DO UPDATE SET body=$3, updated_at=$5`, id, author, c.Body, created, updated, c.ID); err != nil {
+			ON CONFLICT (hq_id) WHERE hq_id IS NOT NULL DO UPDATE SET body=$3, updated_at=$5 WHERE NOT comments.pushed`, id, author, c.Body, created, updated, c.ID); err != nil {
 			return err
 		}
 		j.count("comment").OK++

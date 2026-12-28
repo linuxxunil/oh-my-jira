@@ -241,3 +241,13 @@ func TestJQLValidate(t *testing.T) {
 		}
 	}
 }
+
+func TestWritebackRefusedInDev(t *testing.T) {
+	e := newEnv(t)
+	admin := e.admin()
+	admin.expect(503, "hq_not_configured", "POST", "/api/admin/imports", map[string]any{"mode": "push", "projects": []string{"ABC"}})
+	admin.expect(400, "required", "PUT", "/api/admin/writeback/projects/ABC", map[string]any{"enabled": true})
+	admin.expect(404, "not_found", "PUT", "/api/admin/writeback/projects/ABC", map[string]any{"enabled": true, "notify": "accept"})
+	admin.expect(204, "", "PUT", "/api/admin/writeback", map[string]any{"paused": true})
+	e.login("amy", "amy-pass").expect(403, "forbidden", "GET", "/api/admin/writeback", nil)
+}

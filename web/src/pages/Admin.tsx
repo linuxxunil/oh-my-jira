@@ -1,4 +1,4 @@
-import { Button, Input, Switch } from '@douyinfe/semi-ui-19'
+import { Button, Input, Select, Switch } from '@douyinfe/semi-ui-19'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { UserSelect } from '../components/UserSelect'
@@ -61,18 +61,22 @@ function Backup() {
 }
 
 interface ImportRun {
-  id: number; mode: 'preview' | 'import' | 'workflow'; projects: string[]; jql: string; status: string; createdAt: string; error: string
-  summary: { counts?: Record<string, { ok: number; unchanged: number; skipped: number; failed: number }>; preview?: { issues: number; attachments: number; attachmentBytes: number } }
+  id: number; mode: 'preview' | 'import' | 'workflow' | 'push_preview' | 'push'; projects: string[]; jql: string; status: string; createdAt: string; error: string
+  summary: { counts?: Record<string, { ok: number; unchanged: number; skipped: number; failed: number; conflict?: number }>; preview?: { issues: number; attachments: number; attachmentBytes: number } }
 }
 interface ImportItem { kind: string; key: string; outcome: string; reason: string }
 
 function ImportItems({ run }: { run: ImportRun }) {
   const { t } = useT()
   const items = useQuery({ queryKey: ['import-items', run.id, run.status], queryFn: () => api<ImportItem[]>(`/admin/imports/${run.id}`) }).data
-  const reason = (r: string) => (['restricted', 'now_restricted', 'local_changes', 'structure_manual'].includes(r) ? t(`import.reason.${r}` as 'import.reason.restricted') : r)
+  const known = ['restricted', 'now_restricted', 'local_changes', 'structure_manual', 'op_unverified', 'writeback_off', 'project_writeback_off', 'hq_invisible', 'create_unconfirmed', 'create_duplicate']
+  const reason = (r: string) => {
+    if (known.includes(r)) return t(`import.reason.${r}` as 'import.reason.restricted')
+    return r.startsWith('remote_changed:') ? `${t('import.reason.remote_changed')}：${r.slice(15)}` : r
+  }
   return (
     <table className="grid">
-      <tbody>{items?.map((i, n) => <tr key={n}><td>{i.key}</td><td>{t(`import.kind.${i.kind}` as 'import.kind.issue')}</td><td>{reason(i.reason)}</td></tr>)}</tbody>
+      <tbody>{items?.map((i, n) => <tr key={n}><td>{i.key}</td><td>{t(`import.kind.${i.kind}` as 'import.kind.issue')}</td><td>{t(`import.outcome.${i.outcome}` as 'import.outcome.done')}</td><td>{reason(i.reason)}</td></tr>)}</tbody>
     </table>
   )
 }
@@ -114,16 +118,77 @@ function Imports() {
       {data.runs.map((r) => (
         <div key={r.id} style={{ marginTop: 12 }}>
           <div className="row">
-            <strong>#{r.id} {t(r.mode === 'preview' ? 'admin.importPreview' : r.mode === 'workflow' ? 'admin.importWorkflow' : 'admin.import')} · {r.projects.join(', ')}</strong>
+            <strong>#{r.id} {t(modeLabels[r.mode])} · {r.projects.join(', ')}</strong>
             <span>{t(`import.status.${r.status}` as 'import.status.done')}</span>
             <span className="muted">{formatTime(r.createdAt)}</span>
             {r.mode !== 'preview' && <Button size="small" onClick={() => setOpen(open === r.id ? null : r.id)}>{t('admin.importDetails')}</Button>}
             {r.mode === 'import' && r.status === 'done' && Object.values(r.summary.counts ?? {}).some((c) => c.failed > 0) && <Button size="small" onClick={() => retry(r)}>{t('admin.importRetry')}</Button>}
           </div>
-          {r.error && <div className="required">{['unauthorized', 'hq_not_configured'].includes(r.error) ? t(`import.reason.${r.error}` as 'import.reason.unauthorized') : r.error}</div>}
+          {r.error && <div className="required">{['unauthorized', 'hq_not_configured', 'writeback_off', 'writeback_paused'].includes(r.error) ? t(`import.reason.${r.error}` as 'import.reason.unauthorized') : r.error}</div>}
           {r.summary.preview && <div>{t('admin.importEstimate', { issues: r.summary.preview.issues, attachments: r.summary.preview.attachments, size: Math.ceil(r.summary.preview.attachmentBytes / 1048576) })}</div>}
-          {Object.entries(r.summary.counts ?? {}).map(([kind, c]) => <div key={kind} className="muted">{t('admin.importCounts', { kind: t(`import.kind.${kind}` as 'import.kind.issue'), ...c })}</div>)}
+          {Object.entries(r.summary.counts ?? {}).map(([kind, c]) => <div key={kind} className="muted">{t('admin.importCounts', { kind: t(`import.kind.${kind}` as 'import.kind.issue'), ...c })}{c.conflict ? ` · ${t('admin.importConflicts', { count: c.conflict })}` : ''}</div>)}
           {open === r.id && <ImportItems run={r} />}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+const modeLabels = { preview: 'admin.importPreview', import: 'admin.import', workflow: 'admin.importWorkflow', push_preview: 'admin.pushPreview', push: 'admin.push' } as const
+
+interface WritebackStatus {
+  env: string; enabled: boolean; verifiedOps: string[]; paused: boolean; reason: string
+  projects: { key: string; name: string; writeback: boolean; notify: string | null }[]
+  unconfirmed: { key: string; attemptedAt: string }[]
+}
+
+function Writeback() {
+  const { t } = useT()
+  const act = useAction()
+  const [notify, setNotify] = useState<Record<string, string>>({})
+  const data = useQuery({ queryKey: ['writeback'], queryFn: () => api<WritebackStatus>('/admin/writeback') }).data
+  if (!data || !data.projects.length) return null
+  const refresh = [['writeback'], ['imports']]
+  const run = (mode: string, key: string) => act(() => api('/admin/imports', { body: { mode, projects: [key], jql: '' } }), ...refresh)
+  return (
+    <div className="card" data-testid="writeback">
+      <h3>{t('admin.writeback')}</h3>
+      <p className="muted">{t('admin.writebackUnverified')}</p>
+      {data.env === 'dev' && <p>{t('error.writeback_dev')}</p>}
+      {data.env !== 'dev' && !data.enabled && <p>{t('error.writeback_off')}</p>}
+      {data.env === 'prod' && <p className="muted">{t('admin.writebackVerified', { ops: data.verifiedOps.join(', ') || t('common.none') })}</p>}
+      <div className="row">
+        <Switch aria-label={t('admin.writebackPause')} checked={data.paused} onChange={(paused) => act(() => api('/admin/writeback', { method: 'PUT', body: { paused } }), ...refresh)} />
+        <span>{t('admin.writebackPause')}{data.paused && data.reason ? `：${data.reason}` : ''}</span>
+      </div>
+      <table className="grid">
+        <thead><tr><th>{t('nav.projects')}</th><th>{t('admin.writebackNotify')}</th><th>{t('admin.writebackEnable')}</th><th /></tr></thead>
+        <tbody>
+          {data.projects.map((p) => {
+            const choice = p.notify ?? notify[p.key]
+            return (
+              <tr key={p.key}>
+                <td>{p.key} {p.name}</td>
+                <td>
+                  <Select size="small" aria-label={`${t('admin.writebackNotify')} ${p.key}`} placeholder={t('admin.writebackNotify')} style={{ width: 260 }} disabled={p.writeback} value={choice}
+                    optionList={[{ value: 'suppress', label: t('admin.notifySuppress') }, { value: 'accept', label: t('admin.notifyAccept') }]}
+                    onChange={(v) => setNotify((n) => ({ ...n, [p.key]: v as string }))} />
+                </td>
+                <td><Switch size="small" aria-label={`${t('admin.writebackEnable')} ${p.key}`} checked={p.writeback} disabled={!p.writeback && !choice}
+                  onChange={(enabled) => act(() => api(`/admin/writeback/projects/${p.key}`, { method: 'PUT', body: { enabled, notify: choice } }), ...refresh)} /></td>
+                <td className="row">
+                  <Button size="small" onClick={() => run('push_preview', p.key)}>{t('admin.pushPreview')}</Button>
+                  <Button size="small" disabled={!data.enabled || data.paused || !p.writeback} onClick={() => run('push', p.key)}>{t('admin.push')}</Button>
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+      {data.unconfirmed.map((u) => (
+        <div key={u.key} className="row">
+          <span className="required">{u.key}：{t('import.reason.create_unconfirmed')}</span>
+          <Button size="small" onClick={() => act(() => api(`/admin/writeback/creates/${u.key}`, { method: 'DELETE' }), ...refresh)}>{t('admin.writebackReset')}</Button>
         </div>
       ))}
     </div>
@@ -188,6 +253,7 @@ export default function Admin() {
       <SearchIndex />
       <Backup />
       <Imports />
+      <Writeback />
     </>
   )
 }

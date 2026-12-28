@@ -103,6 +103,8 @@ func (j *job) priority(ctx context.Context, p hq.Named, position int) (int64, er
 		err = j.Pool.QueryRow(ctx, `INSERT INTO priorities (name, rank) VALUES ($1, $2) RETURNING id`, p.Name, position).Scan(&id)
 	}
 	if err == nil {
+		// 回寫需要總部 ID
+		_, err = j.Pool.Exec(ctx, `UPDATE priorities SET hq_id=$2 WHERE id=$1`, id, p.ID)
 		j.meta.priorities[p.ID] = id
 	}
 	return id, err
@@ -116,6 +118,7 @@ func (j *job) resolution(ctx context.Context, r hq.Named) (int64, error) {
 	err := j.Pool.QueryRow(ctx, `INSERT INTO resolutions (name, position) VALUES ($1, (SELECT coalesce(max(position),0)+1 FROM resolutions))
 		ON CONFLICT (name) DO UPDATE SET name = resolutions.name RETURNING id`, r.Name).Scan(&id)
 	if err == nil {
+		_, err = j.Pool.Exec(ctx, `UPDATE resolutions SET hq_id=$2 WHERE id=$1`, id, r.ID)
 		j.meta.resolutions[r.ID] = id
 	}
 	return id, err

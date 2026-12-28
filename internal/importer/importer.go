@@ -33,6 +33,11 @@ type Service struct {
 	Location *time.Location
 	Mail     mail.Sender
 	OpsEmail string
+	// Writer 為 nil 時不能回寫（開發環境一律如此）。
+	Writer *hq.Writer
+	Env    string
+	// VerifiedOps 是已對真實總部實測過的回寫操作；正式環境只執行這些。
+	VerifiedOps []string
 	// CheckJQL 檢查總部篩選條件本地能否執行；nil 代表不檢查。
 	CheckJQL func(context.Context, string) error
 	Now      func() time.Time
@@ -43,6 +48,7 @@ type Count struct {
 	Unchanged int `json:"unchanged"`
 	Skipped   int `json:"skipped"`
 	Failed    int `json:"failed"`
+	Conflict  int `json:"conflict,omitempty"`
 }
 
 // Preview 是範圍估計。
@@ -244,12 +250,17 @@ func (j *job) count(kind string) *Count {
 	return j.counts[kind]
 }
 
-// note 記錄略過或失敗的項目。
+// note 記錄需要列在明細的項目。
 func (j *job) note(ctx context.Context, kind, key, outcome, reason string) {
 	c := j.count(kind)
-	if outcome == "failed" {
+	switch outcome {
+	case "failed":
 		c.Failed++
-	} else {
+	case "conflict":
+		c.Conflict++
+	case "done", "planned":
+		c.OK++
+	default:
 		c.Skipped++
 	}
 	_, _ = j.Pool.Exec(ctx, `INSERT INTO import_items (run_id, kind, key, outcome, reason) VALUES ($1,$2,$3,$4,$5)`,
@@ -286,6 +297,10 @@ func (s *Service) execute(ctx context.Context, run Run) error {
 	}
 	if _, err := s.Pool.Exec(ctx, `UPDATE import_runs SET status='running' WHERE id=$1`, run.ID); err != nil {
 		return err
+	}
+	// 回寫不更動中繼資料
+	if run.Mode == "push" || run.Mode == "push_preview" {
+		return j.writeback(ctx)
 	}
 	if j.meta, err = j.loadMetadata(ctx); err != nil {
 		return fmt.Errorf("讀取中繼資料: %w", err)

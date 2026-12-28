@@ -157,7 +157,15 @@ func (a *App) RunWorker(ctx context.Context) error {
 			location = time.UTC
 		}
 		imports := &importer.Service{Pool: a.Pool, HQ: a.HQ, Token: a.Cfg.HQServiceToken, Files: a.Cfg.AttachmentDir,
-			Window: a.Cfg.HQWindow, Location: location, Mail: a.Mail, OpsEmail: a.Cfg.OpsEmail}
+			Window: a.Cfg.HQWindow, Location: location, Mail: a.Mail, OpsEmail: a.Cfg.OpsEmail,
+			Env: string(a.Cfg.Env), VerifiedOps: a.Cfg.HQVerifiedOps}
+		if a.Cfg.HQWrite {
+			writer, err := hq.NewWriter(a.HQ, string(a.Cfg.Env), true)
+			if err != nil {
+				slog.Warn("回寫未啟用", "err", err)
+			}
+			imports.Writer = writer
+		}
 		if search := a.Search(); search != nil {
 			imports.CheckJQL = search.Validate
 		}

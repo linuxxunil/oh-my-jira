@@ -24,6 +24,8 @@ x-app: &app
     OHJ_SMTP_ALLOW_PLAINTEXT: ${OHJ_SMTP_ALLOW_PLAINTEXT:-false}
     OHJ_TOKEN_PUBLIC_KEY: ${OHJ_TOKEN_PUBLIC_KEY:-}
     OHJ_HQ_BASE_URL: ${OHJ_HQ_BASE_URL:-}
+    OHJ_HQ_WRITE: ${OHJ_HQ_WRITE:-false}
+    OHJ_HQ_VERIFIED_OPS: ${OHJ_HQ_VERIFIED_OPS:-}
   volumes:
     - attachments:/data/attachments
 

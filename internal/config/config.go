@@ -43,6 +43,9 @@ type Config struct {
 	HQConcurrency int
 	HQRate        float64
 	HQWindow      string
+	// 回寫總部：預設關閉；VerifiedOps 是正式環境可執行的操作類型
+	HQWrite       bool
+	HQVerifiedOps []string
 }
 
 func get(k, def string) string {
@@ -108,6 +111,16 @@ func Load() (Config, error) {
 	c.HQWindow = get("OHJ_HQ_WINDOW", "")
 	if c.HQWindow != "" && !window.MatchString(c.HQWindow) {
 		return c, fmt.Errorf("OHJ_HQ_WINDOW 格式為 HH:MM-HH:MM")
+	}
+	c.HQWrite = getBool("OHJ_HQ_WRITE", false)
+	for _, op := range strings.Split(get("OHJ_HQ_VERIFIED_OPS", ""), ",") {
+		switch op = strings.TrimSpace(op); op {
+		case "":
+		case "create", "update", "comment", "transition":
+			c.HQVerifiedOps = append(c.HQVerifiedOps, op)
+		default:
+			return c, fmt.Errorf("OHJ_HQ_VERIFIED_OPS 含無法辨識的操作 %q", op)
+		}
 	}
 	switch c.Env {
 	case Dev, UAT, Prod:

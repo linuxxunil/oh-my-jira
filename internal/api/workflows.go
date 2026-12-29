@@ -145,11 +145,12 @@ type stranded struct {
 	Count int    `json:"count"`
 }
 
-// migrate 把落在新流程之外的 issue 移到指定狀態；缺少對應時整筆回滾並列出需要指定的狀態。
-func migrate(r *http.Request, tx pgx.Tx, mapping map[string]int64) error {
+// migrate 把因這次變更而落在流程之外的 issue 移到指定狀態；缺少對應時整筆回滾並列出需要指定的狀態。
+// affected 限定這次變更影響的 issue：其他本來就在流程外的（例如剛匯入的）不可被牽動。唯讀參照永遠不改。
+func migrate(r *http.Request, tx pgx.Tx, mapping map[string]int64, affected string, args ...any) error {
 	ctx := r.Context()
 	rows, err := tx.Query(ctx, `SELECT i.id, i.status_id, w.definition FROM issues i JOIN workflows w ON w.id=`+effectiveWorkflow+`
-		WHERE NOT (w.definition->'statuses' @> to_jsonb(i.status_id)) FOR UPDATE OF i`)
+		WHERE NOT (w.definition->'statuses' @> to_jsonb(i.status_id)) AND NOT i.ref_only AND `+affected+` FOR UPDATE OF i`, args...)
 	if err != nil {
 		return err
 	}
@@ -225,10 +226,15 @@ func (s *server) publishWorkflow(w http.ResponseWriter, r *http.Request) error {
 			e.Data = open
 			return e
 		}
+		var before []int64
+		if err := tx.QueryRow(r.Context(), `SELECT ARRAY(SELECT jsonb_array_elements_text(definition->'statuses')::bigint) FROM workflows WHERE id=$1`, id).Scan(&before); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(r.Context(), `UPDATE workflows SET definition=draft, draft=NULL, updated_at=now() WHERE id=$1`, id); err != nil {
 			return err
 		}
-		return migrate(r, tx, in.Mapping)
+		// 只處理位於「被移除的狀態」且使用這個流程的 issue
+		return migrate(r, tx, in.Mapping, `w.id=$1 AND i.status_id=ANY($2)`, id, before)
 	}))
 }
 
@@ -290,6 +296,9 @@ func (s *server) putScheme(w http.ResponseWriter, r *http.Request) error {
 				return err
 			}
 		}
-		return migrate(r, tx, in.Mapping)
+		// 只處理這個專案中適用流程因此改變的類型
+		return migrate(r, tx, in.Mapping, `i.project_id=$1 AND CASE WHEN $2::bigint IS NULL
+			THEN NOT EXISTS(SELECT 1 FROM workflow_schemes x WHERE x.project_id=i.project_id AND x.issue_type_id=i.type_id)
+			ELSE i.type_id=$2 END`, p.ID, in.TypeID)
 	}))
 }

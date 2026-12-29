@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -250,4 +251,35 @@ func TestWritebackRefusedInDev(t *testing.T) {
 	admin.expect(404, "not_found", "PUT", "/api/admin/writeback/projects/ABC", map[string]any{"enabled": true, "notify": "accept"})
 	admin.expect(204, "", "PUT", "/api/admin/writeback", map[string]any{"paused": true})
 	e.login("amy", "amy-pass").expect(403, "forbidden", "GET", "/api/admin/writeback", nil)
+}
+
+// 停在流程外狀態的 issue（例如剛匯入的）不可擋住或被無關的 workflow 變更改動。
+func TestWorkflowChangesDoNotTouchUnrelatedIssues(t *testing.T) {
+	e := newEnv(t)
+	admin := e.admin()
+	ctx := context.Background()
+	admin.expect(200, "", "POST", "/api/projects", map[string]any{"key": "IMP", "name": "IMP"})
+	var id, status int64
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := e.pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.pool.QueryRow(ctx, `INSERT INTO statuses (name, category) VALUES ('總部狀態','doing') RETURNING id`).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	exec(`INSERT INTO issues (project_id, type_id, key, summary, status_id) SELECT p.id, t.id, 'IMP-1', 's', $1 FROM projects p
+		JOIN issue_types t ON t.project_id=p.id AND t.kind='standard' WHERE p.key='IMP' LIMIT 1`, status)
+	if err := e.pool.QueryRow(ctx, `INSERT INTO workflows (name, definition, draft) SELECT '別的', definition, definition FROM workflows ORDER BY id LIMIT 1 RETURNING id`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	admin.expect(204, "", "POST", "/api/admin/workflows/"+strconv.FormatInt(id, 10)+"/publish", map[string]any{"mapping": map[string]int{}})
+	// 預設流程重新發布（沒有移除任何狀態）
+	exec(`UPDATE workflows SET draft=definition WHERE id=1`)
+	admin.expect(204, "", "POST", "/api/admin/workflows/1/publish", map[string]any{"mapping": map[string]int{}})
+	var now int64
+	if err := e.pool.QueryRow(ctx, `SELECT status_id FROM issues WHERE key='IMP-1'`).Scan(&now); err != nil || now != status {
+		t.Fatal(now, err)
+	}
 }

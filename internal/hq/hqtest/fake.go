@@ -13,7 +13,7 @@ import (
 	"sync"
 )
 
-const Token = "hq-token-for-tests"
+const Token = "demo-token"
 
 type M = map[string]any
 

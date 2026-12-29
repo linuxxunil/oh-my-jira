@@ -1,4 +1,4 @@
-# 本機示範環境：假 AD、測試郵件收件匣與虛構示範資料。絕不用於 UAT 或正式環境。
+# 本機示範環境：假 AD、模擬總部、測試郵件收件匣與虛構示範資料。絕不用於 UAT 或正式環境。
 #   cp .env.example .env
 #   docker compose -f compose.yaml -f compose.dev.yaml up --build
 x-dev: &dev
@@ -10,6 +10,8 @@ x-dev: &dev
   OHJ_SMTP_ADDR: mail:1025
   OHJ_SMTP_ALLOW_PLAINTEXT: "true"
   OHJ_ENV: dev
+  # 固定指向模擬總部，蓋掉 .env 裡可能存在的真實網址
+  OHJ_HQ_BASE_URL: http://devhq.test:18090
 
 services:
   api:
@@ -22,7 +24,24 @@ services:
   worker:
     image: oh-my-jira:dev
     build: {context: ., target: dev}
-    environment: *dev
+    environment:
+      <<: *dev
+      OHJ_HQ_SERVICE_TOKEN: demo-token
+      OHJ_HQ_SERVICE_TOKEN_EXPIRES: ""
+      OHJ_HQ_RATE: "20"
+      OHJ_HQ_WINDOW: ""
+
+  devhq:
+    image: oh-my-jira:dev
+    build: {context: ., target: dev}
+    command: ["/usr/local/bin/devhq"]
+    environment:
+      OHJ_ENV: dev
+      DEVHQ_LISTEN: 0.0.0.0:18090
+      DEVHQ_URL: http://devhq.test:18090
+    networks:
+      default:
+        aliases: [devhq.test]
 
   devldap:
     image: oh-my-jira:dev

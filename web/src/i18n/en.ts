@@ -415,6 +415,7 @@ const en: Record<keyof typeof zh, string> = {
   'board.deleteButton': 'Delete board',
   'board.board': 'Board',
   'board.wipExceeded': 'Over limit',
+  'board.unmapped': '{count} cards have a status that is not in any column. Add it in board settings:',
   'board.noTransition': 'No transition leads to "{column}"',
   'board.chooseTransition': 'Choose a transition',
   'board.truncated': 'Too many issues; only the first 2,000 are shown. Narrow the filter.',

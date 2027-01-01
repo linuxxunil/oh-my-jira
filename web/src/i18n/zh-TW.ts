@@ -413,6 +413,7 @@ export default {
   'board.deleteButton': '刪除看板',
   'board.board': '看板',
   'board.wipExceeded': '超過上限',
+  'board.unmapped': '有 {count} 張卡片的狀態不在任何欄位，請到看板設定加入：',
   'board.noTransition': '沒有可轉換到「{column}」的動作',
   'board.chooseTransition': '選擇轉換',
   'board.truncated': '議題過多，只顯示前 2,000 張；請縮小篩選器範圍',

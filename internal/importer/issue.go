@@ -513,9 +513,24 @@ func (j *job) writeChildren(ctx context.Context, tx pgx.Tx, id int64, src source
 		if err != nil {
 			updated = created
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO comments (issue_id, author_id, body, created_at, updated_at, hq_id) VALUES ($1,$2,$3,$4,$5,$6)
-			ON CONFLICT (hq_id) WHERE hq_id IS NOT NULL DO UPDATE SET body=$3, updated_at=$5 WHERE NOT comments.pushed`, id, author, c.Body, created, updated, c.ID); err != nil {
+		var comment int64
+		var pushed bool
+		if err := tx.QueryRow(ctx, `INSERT INTO comments (issue_id, author_id, body, created_at, updated_at, hq_id) VALUES ($1,$2,$3,$4,$5,$6)
+			ON CONFLICT (hq_id) WHERE hq_id IS NOT NULL DO UPDATE SET hq_id=EXCLUDED.hq_id RETURNING id, pushed`,
+			id, author, c.Body, created, updated, c.ID).Scan(&comment, &pushed); err != nil {
 			return err
+		}
+		// 本地推上總部的留言以本地為準；匯入的留言在本地改過就保留
+		if !pushed {
+			kept, err := mergeHQ(ctx, tx, "comments", comment, map[string]any{"body": c.Body})
+			if err != nil {
+				return err
+			}
+			if !kept {
+				if _, err := tx.Exec(ctx, `UPDATE comments SET updated_at=$2 WHERE id=$1`, comment, updated); err != nil {
+					return err
+				}
+			}
 		}
 		j.count("comment").OK++
 	}

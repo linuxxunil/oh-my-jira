@@ -400,3 +400,43 @@ func TestImportBoards(t *testing.T) {
 	e.expect(`SELECT count(*) FROM boards WHERE name='本地改名'`, "1")
 	e.expect(`SELECT string_agg(key, ',' ORDER BY rank) FROM issues WHERE key LIKE 'ABC-%'`, "ABC-3,ABC-2,ABC-1")
 }
+
+// 重複匯入不可蓋掉本地對中繼資料、sprint 與匯入留言的修改；沒改過的仍跟隨總部。
+func TestReimportKeepsLocalMetadata(t *testing.T) {
+	e := setup(t)
+	columns := []M{{"name": "待辦", "statuses": []M{{"id": "10"}}}}
+	sprint := func(id int, name, state string) M {
+		return M{"id": id, "name": name, "state": state, "originBoardId": 1, "startDate": when, "endDate": when, "goal": "g"}
+	}
+	e.hq.Boards = []M{{"id": 1, "name": "團隊看板", "type": "scrum", "project": "ABC", "filter": "missing", "columns": columns,
+		"sprints": []M{sprint(12, "現在", "active"), sprint(13, "下一個", "future")}, "issues": []string{}}}
+	e.hq.Sprint = map[string][]string{"12": {"ABC-2"}}
+	e.run("import")
+	// 本地新建的狀態併入同類別欄位，卡片才看得到
+	e.expect(`SELECT jsonb_array_length(columns->0->'statusIds') > 1 FROM boards`, "true")
+	exec := func(sql string) {
+		t.Helper()
+		if _, err := e.pool.Exec(context.Background(), sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`UPDATE sprints SET state='closed', completed_at=now() WHERE name='現在'`)
+	exec(`UPDATE issues SET sprint_id=NULL`)
+	exec(`UPDATE versions SET released=true, release_date='2027-01-01'`)
+	exec(`UPDATE projects SET name='本地名稱' WHERE key='ABC'`)
+	exec(`UPDATE comments SET body='本地修改' WHERE body='一'`)
+	before := e.query(`SELECT description FROM projects WHERE key='ABC'`)
+	e.hq.Boards[0]["sprints"] = []M{sprint(12, "現在", "active"), sprint(13, "改名", "future")}
+	// 總部的新成員不可掉進本地已完成的 sprint
+	e.hq.Sprint["12"] = []string{"ABC-2", "ABC-3"}
+	if run := e.run("import"); run.Status != "done" {
+		t.Fatal(run.Error)
+	}
+	e.expect(`SELECT string_agg(name||'='||state, ',' ORDER BY id) FROM sprints`, "現在=closed,改名=future")
+	e.expect(`SELECT count(*) FROM issues WHERE sprint_id IS NOT NULL`, "0")
+	e.expect(`SELECT bool_and(released) FROM versions`, "true")
+	e.expect(`SELECT name FROM projects WHERE key='ABC'`, "本地名稱")
+	e.expect(`SELECT description FROM projects WHERE key='ABC'`, before)
+	e.expect(`SELECT count(*) FROM comments WHERE body='本地修改'`, "1")
+	e.expect(`SELECT count(*) FROM comments`, "3")
+}

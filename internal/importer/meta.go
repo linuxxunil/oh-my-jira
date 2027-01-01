@@ -178,10 +178,12 @@ func (j *job) project(ctx context.Context, key string) error {
 		// 同代碼的本地專案已有資料，混在一起會無法分辨
 		return fmt.Errorf("本地已有自行建立的專案 %s", p.Key)
 	case err == nil:
-		_, err = j.Pool.Exec(ctx, `UPDATE projects SET key=$2, name=$3, description=$4, lead_id=$5, hq_id=$6 WHERE id=$1`,
-			id, p.Key, p.Name, p.Description, lead, p.ID)
+		_, err = j.Pool.Exec(ctx, `UPDATE projects SET key=$2, hq_id=$3 WHERE id=$1`, id, p.Key, p.ID)
 	}
 	if err != nil {
+		return err
+	}
+	if _, err := mergeHQ(ctx, j.Pool, "projects", id, map[string]any{"name": p.Name, "description": p.Description, "lead_id": lead}); err != nil {
 		return err
 	}
 	j.meta.projects[p.Key] = id
@@ -221,10 +223,15 @@ func (j *job) issueType(ctx context.Context, project int64, t hq.IssueType) (int
 }
 
 func (j *job) component(ctx context.Context, project int64, c hq.Named) (int64, error) {
-	return firstID(ctx, j.Pool,
-		q(`UPDATE components SET name=$3 WHERE hq_id=$1 AND project_id=$2 RETURNING id`, c.ID, project, c.Name),
+	id, err := firstID(ctx, j.Pool,
+		q(`SELECT id FROM components WHERE hq_id=$1 AND project_id=$2`, c.ID, project),
 		q(`UPDATE components SET hq_id=$1 WHERE project_id=$2 AND name=$3 RETURNING id`, c.ID, project, c.Name),
-		q(`INSERT INTO components (hq_id, project_id, name, description) VALUES ($1,$2,$3,$4) RETURNING id`, c.ID, project, c.Name, c.Description))
+		q(`INSERT INTO components (hq_id, project_id, name) VALUES ($1,$2,$3) RETURNING id`, c.ID, project, c.Name))
+	if err != nil {
+		return 0, err
+	}
+	_, err = mergeHQ(ctx, j.Pool, "components", id, map[string]any{"name": c.Name, "description": c.Description})
+	return id, err
 }
 
 func date(s string) *string {
@@ -242,9 +249,13 @@ func (j *job) version(ctx context.Context, project int64, v hq.Version, position
 	if err != nil {
 		return 0, err
 	}
-	_, err = j.Pool.Exec(ctx, `UPDATE versions SET name=$2, description=$3, released=$4, archived=$5,
-		start_date=$6::text::date, release_date=$7::text::date, position=CASE WHEN $8 = 0 THEN position ELSE $8 END WHERE id=$1`,
-		id, v.Name, v.Description, v.Released, v.Archived, date(v.StartDate), date(v.ReleaseDate), position)
+	if position > 0 {
+		if _, err := j.Pool.Exec(ctx, `UPDATE versions SET position=$2 WHERE id=$1`, id, position); err != nil {
+			return 0, err
+		}
+	}
+	_, err = mergeHQ(ctx, j.Pool, "versions", id, map[string]any{"name": v.Name, "description": v.Description,
+		"released": v.Released, "archived": v.Archived, "start_date": date(v.StartDate), "release_date": date(v.ReleaseDate)})
 	return id, err
 }
 

@@ -104,7 +104,14 @@ func (j *job) board(ctx context.Context, project int64, key string, b hq.AgileBo
 			if err != nil {
 				return fmt.Errorf("sprint %s: %w", s.Name, err)
 			}
-			*sprints = append(*sprints, sprintPlan{local: local, state: s.State, hqID: s.ID})
+			// 本地已完成、總部尚未完成的 sprint 不再調整成員，避免議題掉進已結束的 sprint
+			var frozen bool
+			if err := j.Pool.QueryRow(ctx, `SELECT state='closed' AND $2<>'closed' FROM sprints WHERE id=$1`, local, s.State).Scan(&frozen); err != nil {
+				return err
+			}
+			if !frozen {
+				*sprints = append(*sprints, sprintPlan{local: local, state: s.State, hqID: s.ID})
+			}
 		}
 	}
 	keys, err := j.HQ.IssueKeys(ctx, j.Token, fmt.Sprintf("board/%d", b.ID))
@@ -131,6 +138,9 @@ func (j *job) newBoard(ctx context.Context, project int64, key string, b hq.Agil
 			col.StatusIDs = append(col.StatusIDs, status)
 		}
 		columns = append(columns, col)
+	}
+	if err := j.addLocalStatuses(ctx, columns); err != nil {
+		return 0, err
 	}
 	query := "project = " + key
 	text, err := j.HQ.FilterJQL(ctx, j.Token, config.Filter.ID)
@@ -197,12 +207,18 @@ func (j *job) sprint(ctx context.Context, board int64, s hq.AgileSprint) (int64,
 	}
 	var id int64
 	err = j.Pool.QueryRow(ctx, `INSERT INTO sprints (board_id, name, goal, state, start_at, end_at, completed_at, hq_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-		ON CONFLICT (hq_id) WHERE hq_id IS NOT NULL DO UPDATE SET name=$2, goal=$3, state=$4, start_at=$5, end_at=$6, completed_at=$7 RETURNING id`,
+		ON CONFLICT (hq_id) WHERE hq_id IS NOT NULL DO UPDATE SET hq_id=EXCLUDED.hq_id RETURNING id`,
 		board, s.Name, s.Goal, state, start, end, completed, hqID).Scan(&id)
-	if err == nil {
-		j.count("sprint").OK++
+	if err != nil {
+		return 0, err
 	}
-	return id, err
+	// 本地開始或完成過的 sprint 不可被總部的舊狀態改回去
+	if _, err := mergeHQ(ctx, j.Pool, "sprints", id, map[string]any{"name": s.Name, "goal": s.Goal, "state": state,
+		"start_at": start, "end_at": end, "completed_at": completed}); err != nil {
+		return 0, err
+	}
+	j.count("sprint").OK++
+	return id, nil
 }
 
 // assignSprints 依各 sprint 的成員設定 issue 的 sprint；每張 issue 只寫一次最終結果。
@@ -260,4 +276,39 @@ func (j *job) applyRank(ctx context.Context, keys []string) error {
 		)
 		UPDATE issues SET rank=slots.rank FROM wanted JOIN slots USING (n) WHERE issues.id=wanted.id AND issues.rank<>slots.rank`, keys)
 	return err
+}
+
+// addLocalStatuses 把本地建立的狀態併入第一個同類別的欄位。
+// 匯入專案在指定重建的 workflow 前，新議題用本地狀態；欄位只對應總部狀態的話卡片會消失。
+func (j *job) addLocalStatuses(ctx context.Context, columns []localColumn) error {
+	rows, err := j.Pool.Query(ctx, `SELECT id, category FROM statuses ORDER BY id`)
+	if err != nil {
+		return err
+	}
+	category := map[int64]string{}
+	var local []int64
+	var id int64
+	var cat string
+	if _, err := pgx.ForEachRow(rows, []any{&id, &cat}, func() error { category[id] = cat; return nil }); err != nil {
+		return err
+	}
+	rows, err = j.Pool.Query(ctx, `SELECT id FROM statuses WHERE hq_id IS NULL ORDER BY id`)
+	if err != nil {
+		return err
+	}
+	if local, err = pgx.CollectRows(rows, pgx.RowTo[int64]); err != nil {
+		return err
+	}
+	for _, status := range local {
+	place:
+		for i := range columns {
+			for _, have := range columns[i].StatusIDs {
+				if category[have] == category[status] {
+					columns[i].StatusIDs = append(columns[i].StatusIDs, status)
+					break place
+				}
+			}
+		}
+	}
+	return nil
 }

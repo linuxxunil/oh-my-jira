@@ -87,6 +87,9 @@ function ActiveBoard({ view, reload }: { view: BoardView; reload: () => Promise<
     }
   })
 
+  // 狀態不在任何欄位的卡片不能無聲消失
+  const hidden = cards.filter((card) => !view.board.columns.some((c) => c.statusIds.includes(card.statusId)))
+
   const [closed, setClosed] = useState<string[]>([])
   const laneOf = (c: Card) => (view.board.swimlane === 'epic' ? c.epicId : c.assigneeId)
   const laneName = (c: Card) => (view.board.swimlane === 'epic' ? c.epicName : c.assigneeName)
@@ -137,6 +140,11 @@ function ActiveBoard({ view, reload }: { view: BoardView; reload: () => Promise<
 
   return (
     <>
+      {hidden.length > 0 && (
+        <Banner type="warning" closeIcon={null} description={
+          <div className="row">{t('board.unmapped', { count: hidden.length })}{hidden.map((c) => <a key={c.key} href={`/browse/${c.key}`}>{c.key}（{c.statusName}）</a>)}</div>
+        } />
+      )}
       {!view.board.swimlane && <DragBoard columns={columns} cardId={(c) => c.key} renderCard={(c) => <IssueCard card={c} />} onMove={move} />}
       {view.board.swimlane && (
         <>

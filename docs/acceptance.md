@@ -105,6 +105,8 @@ docker compose -f compose.yaml -f compose.dev.yaml up --build -d
 - [ ] 再按一次「開始匯入」：不產生重複資料
 - [ ] 改 `HQD-2` 的標題，在「回寫總部」按「回寫預覽」：列出該欄位為「將寫入」
 - [ ] 開發環境的「回寫」按鈕不可按
+- [ ] 完成 Sprint 1、發布版本 `1.0`、改專案名稱後再匯入一次：這些本地修改都還在
+- [ ] 在 `HQD` 新建議題（編號 `HQD-L1`）並排進 sprint：看板上看得到
 
 ![總部匯入](acceptance/12-import.png)
 ![匯入的議題](acceptance/14-imported-issue.png)

@@ -13,7 +13,7 @@ export const useProjectConfig = (key: string | undefined) =>
   useQuery({ queryKey: ['config', key], queryFn: () => api<ProjectConfig>(`/projects/${key}/config`), enabled: !!key })
 
 export function errorText(e: unknown): string {
-  if (!(e instanceof ApiError)) return String(e)
+  if (!(e instanceof ApiError)) return e instanceof Error ? e.message : String(e)
   const specific = translate('error.' + e.code, e.params)
   const field = e.params.field ? translate('field.' + e.params.field) : ''
   if (specific !== 'error.' + e.code) return field ? `${field}：${specific}` : specific

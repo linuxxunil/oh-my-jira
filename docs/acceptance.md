@@ -1,7 +1,7 @@
 # 驗收文件
 
 範圍：本地功能，以及對**模擬總部**的匯入、workflow 重建與回寫預覽。
-**與真實總部的任何互動都尚未實測**，雙向同步尚未實作（見文末）。
+**與真實總部的任何互動都尚未實測**，雙向同步目前只有手動的合併與回寫（見文末）。
 
 ## 啟動
 
@@ -105,6 +105,8 @@ docker compose -f compose.yaml -f compose.dev.yaml up --build -d
 - [ ] 再按一次「開始匯入」：不產生重複資料
 - [ ] 改 `HQD-2` 的標題，在「回寫總部」按「回寫預覽」：列出該欄位為「將寫入」
 - [ ] 開發環境的「回寫」按鈕不可按
+- [ ] 改 `HQD-2` 的標題，開 <http://localhost:18090/demo/change> 讓模擬總部也改它，按「合併總部變更」：
+      「同步衝突」列出摘要，優先序直接變成總部的 Medium；按「採用總部」後衝突消失
 - [ ] 完成 Sprint 1、發布版本 `1.0`、改專案名稱後再匯入一次：這些本地修改都還在
 - [ ] 在 `HQD` 新建議題（編號 `HQD-L1`）並排進 sprint：看板上看得到
 
@@ -112,6 +114,7 @@ docker compose -f compose.yaml -f compose.dev.yaml up --build -d
 ![匯入的議題](acceptance/14-imported-issue.png)
 ![匯入的看板](acceptance/15-imported-board.png)
 ![回寫](acceptance/13-writeback.png)
+![同步衝突](acceptance/16-conflicts.png)
 
 ## 已自動驗證
 
@@ -134,7 +137,7 @@ Go 單元與 API 測試、前端單元測試、11 個 Playwright 端對端情境
 | 1.2～1.4 | 總部 API 探測與依結果修正規格 | 您執行探測腳本；寫入探測另需總部同意與測試專案 |
 | 9.x | 匯入已實作，待依實測校正；Structure 需手動重建 | 1.3 |
 | 10.x | 僅回寫模式的核心已實作，缺漏見 [hq-writeback.md](hq-writeback.md) | 1.3、1.4 |
-| 11.x | 雙向同步與衝突解決介面 | 1.3、1.4 |
+| 11.x | 合併與衝突解決已實作（僅模擬總部）；Structure 同步、逾期通知、排程未做 | 1.3、1.4 |
 | 12.3、12.4 | 正式硬體負載測試、第二台主機還原 | 硬體 |
 | 14.1、14.3 | 匯入到同步的完整驗收 | 9～11 |
 

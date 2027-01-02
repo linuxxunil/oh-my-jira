@@ -241,6 +241,8 @@ type job struct {
 	meta   *metadata
 	// 本次已處理過的 issue（分頁期間資料變動時避免重複計數）
 	seen map[string]bool
+	// 只查對照、不更新中繼資料（寫入舊基準內容時）
+	lookupOnly bool
 }
 
 func (j *job) count(kind string) *Count {

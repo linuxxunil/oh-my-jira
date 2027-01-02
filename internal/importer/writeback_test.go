@@ -273,3 +273,123 @@ func TestImportLeavesUnconfirmedCreateAlone(t *testing.T) {
 	e.run("import")
 	e.expect(`SELECT count(*) FROM issues WHERE hq_key='ABC-9'`, "0")
 }
+
+// hqEdit 模擬總部修改並推進更新時間。
+func (e *env) hqEdit(key string, set M) {
+	e.hq.Lock()
+	defer e.hq.Unlock()
+	for k, v := range set {
+		e.hq.Issues[key].Fields[k] = v
+	}
+	e.hq.Issues[key].Fields["updated"] = "2026-05-01T10:00:00.000+0800"
+}
+
+func TestThreeWayMerge(t *testing.T) {
+	e := writeSetup(t)
+	e.hqEdit("ABC-2", M{"environment": "總部環境", "description": "總部描述", "summary": "共同標題",
+		"labels": []string{"hq"}, "customfield_2": M{"value": "乙公司"}})
+	e.edit("ABC-2", `summary='共同標題', description='本地描述', assignee_id=NULL, duedate='2027-03-01'`)
+	e.exec(`UPDATE comments SET body='本地改的留言' WHERE body='一'`)
+
+	// 一般匯入不動本地改過的 issue
+	_, out := e.push("import")
+	contains(t, out, "issue ABC-2 skipped local_changes")
+
+	run, out := e.push("merge")
+	contains(t, out, "update ABC-2 conflict description", "run done")
+	if run.Summary.Counts["update"].Conflict != 1 {
+		t.Fatal(out)
+	}
+	if w := e.hq.Writes(); len(w) != 0 {
+		t.Fatal("合併不得寫入總部", w)
+	}
+	// 只有總部改的套用；只有本地改的保留；兩邊相同一致；衝突保留本地
+	e.expect(`SELECT environment||'|'||description||'|'||summary||'|'||duedate::text||'|'||coalesce(assignee_id::text,'-')||'|'||array_to_string(labels,',')
+		FROM issues WHERE key='ABC-2'`, "總部環境|本地描述|共同標題|2027-03-01|-|hq")
+	e.expect(`SELECT count(*) FROM issues i, custom_fields f WHERE i.key='ABC-2' AND f.name='客戶' AND i.custom->>f.id::text='乙公司'`, "1")
+	e.expect(`SELECT count(*) FROM comments WHERE body='本地改的留言'`, "1")
+	e.expect(`SELECT string_agg(field, ',') FROM hq_conflicts`, "description")
+	e.expect(`SELECT p.key FROM issues i JOIN issues p ON p.id=i.epic_id WHERE i.key='ABC-2'`, "ABC-1")
+
+	// 衝突欄位不回寫
+	_, out = e.push("push_preview")
+	contains(t, out, "update ABC-2 conflict description", "update ABC-2 planned duedate")
+
+	// 保留本地：之後回寫寫出本地值
+	if err := e.s.Resolve(context.Background(), e.admin, "ABC-2", "description", "local"); err != nil {
+		t.Fatal(err)
+	}
+	_, out = e.push("push")
+	contains(t, out, "update ABC-2 done", "run done")
+	e.hq.Lock()
+	got := e.hq.Issues["ABC-2"].Fields["description"]
+	e.hq.Unlock()
+	if got != "本地描述" {
+		t.Fatal(got, out)
+	}
+}
+
+func TestThreeWayMergeResolveHQAndStatus(t *testing.T) {
+	e := writeSetup(t)
+	e.hqEdit("ABC-2", M{"summary": "總部標題", "status": M{"id": "30", "name": "Closed", "statusCategory": M{"key": "done"}},
+		"parent": nil, "customfield_1": nil})
+	e.edit("ABC-2", `summary='本地標題', status_id=(SELECT id FROM statuses WHERE hq_id='10')`)
+	_, out := e.push("merge")
+	contains(t, out, "update ABC-2 conflict summary", "run done")
+	e.expect(`SELECT string_agg(field, ',' ORDER BY field) FROM hq_conflicts`, "status,summary")
+	if err := e.s.Resolve(context.Background(), e.admin, "ABC-2", "summary", "hq"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.Resolve(context.Background(), e.admin, "ABC-2", "status", "hq"); err != nil {
+		t.Fatal(err)
+	}
+	e.expect(`SELECT i.summary||'|'||s.name FROM issues i JOIN statuses s ON s.id=i.status_id WHERE key='ABC-2'`, "總部標題|Closed")
+	e.expect(`SELECT count(*) FROM hq_conflicts`, "0")
+	// 解決後兩邊一致，回寫沒有東西可寫
+	e.push("push")
+	if w := e.hq.Writes(); len(w) != 0 {
+		t.Fatal(w)
+	}
+}
+
+func TestConflictList(t *testing.T) {
+	e := writeSetup(t)
+	e.hqEdit("ABC-2", M{"summary": "總部標題", "assignee": nil, "customfield_2": M{"value": "乙公司"}})
+	e.edit("ABC-2", `summary='本地標題', assignee_id=NULL, custom=(SELECT jsonb_build_object(id::text, '丙公司') FROM custom_fields WHERE name='客戶')`)
+	e.push("merge")
+	list, err := e.s.Conflicts(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, c := range list {
+		got = append(got, c.Key+" "+c.Field+" "+c.Name+" "+c.Local+" "+c.HQ)
+	}
+	want := []string{"ABC-2 custom.1 客戶 丙公司 乙公司", "ABC-2 summary  本地標題 總部標題"}
+	if len(list) != 2 || !strings.HasPrefix(got[0], "ABC-2 custom.") || !strings.HasSuffix(got[0], "客戶 丙公司 乙公司") || got[1] != want[1] {
+		t.Fatalf("%q", got)
+	}
+	// 本地改成與總部相同後，下次合併自動移除
+	e.edit("ABC-2", `summary='總部標題'`)
+	e.hqEdit("ABC-2", M{"updated": "x"})
+	e.hq.Lock()
+	e.hq.Issues["ABC-2"].Fields["updated"] = "2026-06-01T10:00:00.000+0800"
+	e.hq.Unlock()
+	e.push("merge")
+	e.expect(`SELECT count(*) FROM hq_conflicts WHERE field='summary'`, "0")
+}
+
+func TestMergeSkipsMovedIssue(t *testing.T) {
+	e := writeSetup(t)
+	e.edit("ABC-2", `summary='本地標題'`)
+	e.hq.Lock()
+	moved := e.hq.Issues["ABC-2"]
+	delete(e.hq.Issues, "ABC-2")
+	moved.Key = "ABC-9"
+	moved.Fields["updated"] = "2026-05-01T10:00:00.000+0800"
+	e.hq.Issues["ABC-9"] = moved
+	e.hq.Unlock()
+	_, out := e.push("merge")
+	contains(t, out, "issue ABC-9 skipped moved", "run done")
+	e.expect(`SELECT key||'|'||hq_key||'|'||summary FROM issues WHERE hq_id='102'`, "ABC-2|ABC-2|本地標題")
+}

@@ -39,6 +39,8 @@ services:
       OHJ_ENV: dev
       DEVHQ_LISTEN: 0.0.0.0:18090
       DEVHQ_URL: http://devhq.test:18090
+    # 只開在本機，供 /demo/change 模擬總部修改
+    ports: ["127.0.0.1:18090:18090"]
     networks:
       default:
         aliases: [devhq.test]

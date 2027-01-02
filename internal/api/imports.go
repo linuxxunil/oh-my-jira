@@ -2,11 +2,13 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/linuxxunil/oh-my-jira/internal/config"
 	"github.com/linuxxunil/oh-my-jira/internal/importer"
@@ -36,7 +38,7 @@ func (s *server) requestImport(w http.ResponseWriter, r *http.Request) error {
 	if s.Cfg.HQBaseURL == "" {
 		return errCode(http.StatusServiceUnavailable, "hq_not_configured")
 	}
-	if !slices.Contains([]string{"preview", "import", "workflow", "push_preview", "push"}, in.Mode) {
+	if !slices.Contains([]string{"preview", "import", "merge", "workflow", "push_preview", "push"}, in.Mode) {
 		return badRequest("invalid_value", "field", "mode")
 	}
 	if _, err := importer.Scope(in.Projects, in.Jql); err != nil {
@@ -52,6 +54,29 @@ func (s *server) requestImport(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return created(w, id, nil)
+}
+
+func (s *server) listConflicts(w http.ResponseWriter, r *http.Request) error {
+	list, err := s.importer().Conflicts(r.Context())
+	if err != nil {
+		return err
+	}
+	return ok(w, list)
+}
+
+func (s *server) resolveConflict(w http.ResponseWriter, r *http.Request) error {
+	var in struct{ Key, Field, Choice string }
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	if in.Choice != "hq" && in.Choice != "local" {
+		return badRequest("invalid_value", "field", "choice")
+	}
+	err := s.importer().Resolve(r.Context(), currentUser(r).ID, in.Key, in.Field, in.Choice)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return errNotFound
+	}
+	return done(w, err)
 }
 
 func (s *server) importItems(w http.ResponseWriter, r *http.Request) error {

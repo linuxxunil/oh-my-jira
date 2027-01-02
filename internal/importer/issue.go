@@ -164,7 +164,7 @@ func (j *job) issue(ctx context.Context, found hq.Issue) error {
 			j.count("issue").Unchanged++
 			return nil
 		}
-		if edited {
+		if edited && j.run.Mode != "merge" {
 			j.note(ctx, "issue", found.Key, "skipped", "local_changes")
 			return nil
 		}
@@ -193,15 +193,50 @@ func (j *job) issue(ctx context.Context, found hq.Issue) error {
 		return fmt.Errorf("專案 %s 未能建立", src.f.Project.Key)
 	}
 	complete := true
-	edited := false
+	edited, merged, moved := false, false, false
+	var next map[string]json.RawMessage
+	var baseData []byte
+	var parents [2][3]*int64
+	if j.run.Mode == "merge" && id != 0 && !refOnly {
+		// 父子關係的對象可能需要建立唯讀參照，在交易外先找好
+		if err := j.Pool.QueryRow(ctx, `SELECT data FROM hq_base WHERE issue_id=$1`, id).Scan(&baseData); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if baseData != nil {
+			base := source{raw: hq.Issue{ID: src.raw.ID, Key: src.raw.Key}}
+			if err := errors.Join(json.Unmarshal(baseData, &base.raw.Fields), json.Unmarshal(baseData, &base.f)); err != nil {
+				return err
+			}
+			if parents[0], err = j.parentTargets(ctx, id, base); err != nil {
+				return err
+			}
+			if parents[1], err = j.parentTargets(ctx, id, src); err != nil {
+				return err
+			}
+		}
+	}
 	err = pgx.BeginFunc(ctx, j.Pool, func(tx pgx.Tx) error {
 		if id != 0 && !refOnly {
 			// 讀取總部期間使用者可能改了這張：鎖住後再確認一次
 			if _, err := tx.Exec(ctx, `SELECT 1 FROM issues WHERE id=$1 FOR UPDATE`, id); err != nil {
 				return err
 			}
-			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM changes WHERE issue_id=$1 AND source='user')`, id).Scan(&edited); err != nil || edited {
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM changes WHERE issue_id=$1 AND source='user')`, id).Scan(&edited); err != nil {
 				return err
+			}
+			if edited {
+				if j.run.Mode != "merge" || baseData == nil {
+					return nil
+				}
+				// 總部搬移（換編號或專案）無法逐欄合併，留給人工處理且不推進基準
+				if err := tx.QueryRow(ctx, `SELECT hq_key<>$2 FROM issues WHERE id=$1`, id, src.raw.Key).Scan(&moved); err != nil || moved {
+					return err
+				}
+				if next, err = j.threeWay(ctx, tx, id, project, src, baseData, parents); err != nil {
+					return err
+				}
+				merged = true
+				return j.writeChildren(ctx, tx, id, src)
 			}
 		}
 		if id, err = j.writeIssue(ctx, tx, id, project, src); err != nil {
@@ -212,12 +247,20 @@ func (j *job) issue(ctx context.Context, found hq.Issue) error {
 	if err != nil {
 		return err
 	}
-	if edited {
-		j.note(ctx, "issue", found.Key, "skipped", "local_changes")
+	if edited && !merged {
+		reason := "local_changes"
+		if moved {
+			reason = "moved"
+		}
+		j.note(ctx, "issue", found.Key, "skipped", reason)
 		return nil
 	}
 	// 以下需要額外讀取總部，逐項處理；任何一項失敗時下次重跑會再試
-	if err := j.relations(ctx, id, src); err != nil {
+	relate := j.relations
+	if merged {
+		relate = j.links // 父子關係已在三方合併處理
+	}
+	if err := relate(ctx, id, src); err != nil {
 		if errors.Is(err, hq.ErrUnauthorized) || ctx.Err() != nil {
 			return err
 		}
@@ -233,7 +276,14 @@ func (j *job) issue(ctx context.Context, found hq.Issue) error {
 			complete = false
 		}
 	}
-	data, err := json.Marshal(src.raw.Fields)
+	if !merged {
+		next = src.raw.Fields
+		// 整張覆寫後先前的衝突不再存在
+		if _, err := j.Pool.Exec(ctx, `DELETE FROM hq_conflicts WHERE issue_id=$1`, id); err != nil {
+			return err
+		}
+	}
+	data, err := json.Marshal(next)
 	if err != nil {
 		return err
 	}
@@ -441,7 +491,7 @@ func (j *job) customValues(ctx context.Context, project int64, raw map[string]js
 		default: // 不支援的類型原樣保存，唯讀
 			var s string
 			if json.Unmarshal(value, &s) != nil {
-				s = string(value)
+				s = canonical(value)
 			}
 			v = s
 		}
@@ -670,8 +720,8 @@ func keyOf(raw json.RawMessage) string {
 	return o.Data.Key
 }
 
-// relations 設定父子關係與 issue 連結。
-func (j *job) relations(ctx context.Context, id int64, src source) error {
+// parentTargets 找出 src 指向的父子關係對象（順序同 parentColumns）。
+func (j *job) parentTargets(ctx context.Context, id int64, src source) ([3]*int64, error) {
 	parents := map[string]string{}
 	if src.f.Parent != nil {
 		parents["parent_id"] = src.f.Parent.Key
@@ -682,20 +732,34 @@ func (j *job) relations(ctx context.Context, id int64, src source) error {
 		}
 	}
 	var targets [3]*int64
-	for n, column := range []string{"parent_id", "epic_id", "parent_link_id"} {
+	for n, column := range parentColumns {
 		if key := parents[column]; key != "" {
 			target, err := j.reference(ctx, key)
 			if err != nil {
-				return err
+				return targets, err
 			}
 			if target != id {
 				targets[n] = &target
 			}
 		}
 	}
+	return targets, nil
+}
+
+// relations 設定父子關係與 issue 連結。
+func (j *job) relations(ctx context.Context, id int64, src source) error {
+	targets, err := j.parentTargets(ctx, id, src)
+	if err != nil {
+		return err
+	}
 	if _, err := j.Pool.Exec(ctx, `UPDATE issues SET parent_id=$2, epic_id=$3, parent_link_id=$4 WHERE id=$1`, id, targets[0], targets[1], targets[2]); err != nil {
 		return err
 	}
+	return j.links(ctx, id, src)
+}
+
+// links 建立尚未匯入的 issue 連結。
+func (j *job) links(ctx context.Context, id int64, src source) error {
 	for _, l := range src.f.Links {
 		var exists bool
 		if err := j.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM issue_links WHERE hq_id=$1)`, l.ID).Scan(&exists); err != nil {

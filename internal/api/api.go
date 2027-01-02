@@ -171,6 +171,8 @@ func (s *server) routes(r chi.Router) {
 		r.Get("/imports", h(s.listImports))
 		r.Post("/imports", h(s.requestImport))
 		r.Get("/imports/{id}", h(s.importItems))
+		r.Get("/conflicts", h(s.listConflicts))
+		r.Post("/conflicts", h(s.resolveConflict))
 		r.Get("/writeback", h(s.writebackStatus))
 		r.Put("/writeback", h(s.pauseWriteback))
 		r.Put("/writeback/projects/{key}", h(s.setProjectWriteback))

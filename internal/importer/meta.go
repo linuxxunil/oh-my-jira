@@ -227,8 +227,8 @@ func (j *job) component(ctx context.Context, project int64, c hq.Named) (int64, 
 		q(`SELECT id FROM components WHERE hq_id=$1 AND project_id=$2`, c.ID, project),
 		q(`UPDATE components SET hq_id=$1 WHERE project_id=$2 AND name=$3 RETURNING id`, c.ID, project, c.Name),
 		q(`INSERT INTO components (hq_id, project_id, name) VALUES ($1,$2,$3) RETURNING id`, c.ID, project, c.Name))
-	if err != nil {
-		return 0, err
+	if err != nil || j.lookupOnly {
+		return id, err
 	}
 	_, err = mergeHQ(ctx, j.Pool, "components", id, map[string]any{"name": c.Name, "description": c.Description})
 	return id, err
@@ -246,8 +246,8 @@ func (j *job) version(ctx context.Context, project int64, v hq.Version, position
 		q(`SELECT id FROM versions WHERE hq_id=$1 AND project_id=$2`, v.ID, project),
 		q(`UPDATE versions SET hq_id=$1 WHERE project_id=$2 AND name=$3 RETURNING id`, v.ID, project, v.Name),
 		q(`INSERT INTO versions (hq_id, project_id, name) VALUES ($1,$2,$3) RETURNING id`, v.ID, project, v.Name))
-	if err != nil {
-		return 0, err
+	if err != nil || j.lookupOnly {
+		return id, err
 	}
 	if position > 0 {
 		if _, err := j.Pool.Exec(ctx, `UPDATE versions SET position=$2 WHERE id=$1`, id, position); err != nil {

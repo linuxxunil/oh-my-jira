@@ -1,4 +1,4 @@
-import { Button, Input, Select, Switch } from '@douyinfe/semi-ui-19'
+import { Button, Input, Select, Switch, Tag } from '@douyinfe/semi-ui-19'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { UserSelect } from '../components/UserSelect'
@@ -61,7 +61,7 @@ function Backup() {
 }
 
 interface ImportRun {
-  id: number; mode: 'preview' | 'import' | 'workflow' | 'push_preview' | 'push'; projects: string[]; jql: string; status: string; createdAt: string; error: string
+  id: number; mode: 'preview' | 'import' | 'merge' | 'workflow' | 'push_preview' | 'push'; projects: string[]; jql: string; status: string; createdAt: string; error: string
   summary: { counts?: Record<string, { ok: number; unchanged: number; skipped: number; failed: number; conflict?: number }>; preview?: { issues: number; attachments: number; attachmentBytes: number } }
 }
 interface ImportItem { kind: string; key: string; outcome: string; reason: string }
@@ -69,7 +69,7 @@ interface ImportItem { kind: string; key: string; outcome: string; reason: strin
 function ImportItems({ run }: { run: ImportRun }) {
   const { t } = useT()
   const items = useQuery({ queryKey: ['import-items', run.id, run.status], queryFn: () => api<ImportItem[]>(`/admin/imports/${run.id}`) }).data
-  const known = ['restricted', 'now_restricted', 'local_changes', 'structure_manual', 'op_unverified', 'writeback_off', 'project_writeback_off', 'hq_invisible', 'create_unconfirmed', 'create_duplicate']
+  const known = ['restricted', 'now_restricted', 'local_changes', 'moved', 'structure_manual', 'op_unverified', 'writeback_off', 'project_writeback_off', 'hq_invisible', 'create_unconfirmed', 'create_duplicate']
   const reason = (r: string) => {
     if (known.includes(r)) return t(`import.reason.${r}` as 'import.reason.restricted')
     return r.startsWith('remote_changed:') ? `${t('import.reason.remote_changed')}：${r.slice(15)}` : r
@@ -112,6 +112,7 @@ function Imports() {
           <Input aria-label={t('admin.importJql')} placeholder={t('admin.importJql')} style={{ width: 360 }} value={jql} onChange={setJql} />
           <Button disabled={!keys.length} onClick={() => start('preview', keys, jql)}>{t('admin.importPreview')}</Button>
           <Button theme="solid" disabled={!keys.length} onClick={() => start('import', keys, jql)}>{t('admin.importStart')}</Button>
+          <Button disabled={!keys.length} onClick={() => start('merge', keys, jql)}>{t('admin.importMerge')}</Button>
           <Button disabled={!keys.length} onClick={() => start('workflow', keys, '')}>{t('admin.importWorkflow')}</Button>
         </div>
       )}
@@ -134,7 +135,47 @@ function Imports() {
   )
 }
 
-const modeLabels = { preview: 'admin.importPreview', import: 'admin.import', workflow: 'admin.importWorkflow', push_preview: 'admin.pushPreview', push: 'admin.push' } as const
+const modeLabels = { preview: 'admin.importPreview', import: 'admin.import', merge: 'admin.importMerge', workflow: 'admin.importWorkflow', push_preview: 'admin.pushPreview', push: 'admin.push' } as const
+
+interface Conflict { key: string; summary: string; field: string; name: string; local: string; hq: string; detectedAt: string; overdue: boolean }
+
+const conflictFields: Record<string, string> = {
+  summary: 'summary', description: 'description', environment: 'environment', status: 'status', type_id: 'typeId', priority_id: 'priorityId',
+  assignee_id: 'assigneeId', reporter_id: 'reporterId', labels: 'labels', duedate: 'duedate', original_estimate: 'originalEstimate',
+  remaining_estimate: 'remainingEstimate', components: 'componentIds', fix: 'fixVersionIds', affects: 'affectedVersionIds',
+  parent_id: 'parentId', epic_id: 'epicId', parent_link_id: 'parentLinkId',
+}
+
+function Conflicts() {
+  const { t } = useT()
+  const act = useAction()
+  const data = useQuery({ queryKey: ['conflicts'], queryFn: () => api<Conflict[]>('/admin/conflicts'), refetchInterval: 10_000 }).data
+  if (!data?.length) return null
+  const resolve = (c: Conflict, choice: 'hq' | 'local') => act(() => api('/admin/conflicts', { body: { key: c.key, field: c.field, choice } }), ['conflicts'], ['issue'])
+  return (
+    <div className="card" data-testid="conflicts">
+      <h3>{t('conflict.title')}（{data.length}）</h3>
+      <p className="muted">{t('conflict.hint')}</p>
+      <table className="grid">
+        <thead><tr><th>{t('field.key')}</th><th>{t('conflict.field')}</th><th>{t('conflict.local')}</th><th>{t('conflict.hq')}</th><th /></tr></thead>
+        <tbody>
+          {data.map((c) => (
+            <tr key={`${c.key} ${c.field}`}>
+              <td><a href={`/browse/${c.key}`}>{c.key}</a> {c.overdue && <Tag color="red">{t('conflict.overdue')}</Tag>}</td>
+              <td>{c.name || t(`field.${conflictFields[c.field]}` as 'field.summary')}</td>
+              <td style={{ whiteSpace: 'pre-wrap', maxWidth: 320 }}>{c.local || t('common.none')}</td>
+              <td style={{ whiteSpace: 'pre-wrap', maxWidth: 320 }}>{c.hq || t('common.none')}</td>
+              <td className="row">
+                <Button size="small" onClick={() => resolve(c, 'local')}>{t('conflict.keepLocal')}</Button>
+                <Button size="small" onClick={() => resolve(c, 'hq')}>{t('conflict.useHQ')}</Button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
 
 interface WritebackStatus {
   env: string; enabled: boolean; verifiedOps: string[]; paused: boolean; restoreHold: boolean; reason: string
@@ -259,6 +300,7 @@ export default function Admin() {
       <SearchIndex />
       <Backup />
       <Imports />
+      <Conflicts />
       <Writeback />
     </>
   )

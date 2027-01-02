@@ -23,9 +23,26 @@ func main() {
 	if base == "" {
 		base = "http://127.0.0.1:18090"
 	}
-	server := &http.Server{Addr: listen, Handler: demo(base).Config.Handler, ReadHeaderTimeout: 5 * time.Second}
+	server := &http.Server{Addr: listen, Handler: withChange(demo(base)), ReadHeaderTimeout: 5 * time.Second}
 	log.Printf("模擬總部 %s（權杖 %s）", base, hqtest.Token)
 	log.Fatal(server.ListenAndServe())
+}
+
+// withChange 加上 /demo/change：模擬「總部有人改了 HQD-2」，用來試合併與衝突解決。
+func withChange(s *hqtest.Server) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /demo/change", func(w http.ResponseWriter, _ *http.Request) {
+		s.Lock()
+		defer s.Unlock()
+		story := s.Issues["HQD-2"]
+		story.Fields["summary"] = "支援單一登入（總部改的標題）"
+		story.Fields["priority"] = s.Priorities[1]
+		story.Fields["updated"] = time.Now().Format("2006-01-02T15:04:05.000-0700")
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = w.Write([]byte("已修改模擬總部的 HQD-2（摘要與優先序）。回到系統按「合併總部變更」。\n"))
+	})
+	mux.Handle("/", s.Config.Handler)
+	return mux
 }
 
 func demo(base string) *hqtest.Server {

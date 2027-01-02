@@ -10,10 +10,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import write_probe
 
 TOKEN = "SECRET-TOKEN-VALUE"
-META = {"projects": [{"key": "TESTP", "issuetypes": [
+META = {"values": [
     {"id": "1", "name": "Task", "subtask": False},
     {"id": "2", "name": "Epic", "subtask": False},
-    {"id": "3", "name": "Sub-task", "subtask": True}]}]}
+    {"id": "3", "name": "Sub-task", "subtask": True}]}
 FIELDS = [{"id": "customfield_1", "schema": {"custom": "com.pyxis.greenhopper.jira:gh-epic-link"}},
           {"id": "customfield_2", "schema": {"custom": "com.pyxis.greenhopper.jira:gh-epic-label"}}]
 
@@ -39,7 +39,7 @@ class Handler(BaseHTTPRequestHandler):
         if method == "GET" and p == "/rest/api/2/search":
             return self.reply(200, {"total": 1, "issues": []})
         if method == "GET":
-            routes = {"/rest/api/2/issue/createmeta": META, "/rest/api/2/field": FIELDS,
+            routes = {"/rest/api/2/issue/createmeta/TESTP/issuetypes": META, "/rest/api/2/field": FIELDS,
                       "/rest/api/2/issueLinkType": {"issueLinkTypes": [{"name": "Blocks"}]},
                       "/rest/structure/2.0/forest/latest": {"formula": Handler.forest, "version": {"signature": 1, "version": len(Handler.forest)}}}
             if p.endswith("/transitions"):

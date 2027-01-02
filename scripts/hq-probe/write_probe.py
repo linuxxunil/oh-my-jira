@@ -83,12 +83,20 @@ class WriteReport(probe.Report):
         return ok, data
 
 
+def types_path(project):
+    # Jira 9.0 起舊的 /issue/createmeta?projectKeys= 已移除，只剩分層端點
+    return "/rest/api/2/issue/createmeta/%s/issuetypes" % urllib.parse.quote(project, safe="")
+
+
 def find_type(meta, want):
-    for project in (meta or {}).get("projects", []):
-        for t in project.get("issuetypes", []):
-            if want(t):
-                return t
+    for t in (meta or {}).get("values", []):
+        if want(t):
+            return t
     return None
+
+
+def is_epic(t):
+    return t.get("name") in ("Epic", "史詩")
 
 
 def field_by_schema(fields, custom):
@@ -124,9 +132,9 @@ def check_marker_search(client, report, marker, waits=(0, 2, 5, 15)):
 def run_writes(client, report, project):
     report.add("## 寫入實測（任務 1.3）")
     report.add(f"測試專案以 T1 代稱。建立的 issue 都帶標籤 `{LABEL}`。\n")
-    meta = report.check("createmeta", client.get("/rest/api/2/issue/createmeta", projectKeys=project, expand="projects.issuetypes.fields"))
+    meta = report.check("createmeta", client.get(types_path(project), maxResults=50))
     fields = report.check("欄位清單", client.get("/rest/api/2/field"))
-    std = find_type(meta, lambda t: not t.get("subtask") and t.get("name") != "Epic")
+    std = find_type(meta, lambda t: not t.get("subtask") and not is_epic(t))
     if not std:
         report.add("- 找不到可建立的 issue 類型，停止。")
         return []
@@ -154,7 +162,7 @@ def run_writes(client, report, project):
         report.add("- issue 連結：略過（沒有連結類型或第二張 issue 建立失敗）")
     report.step("遠端連結", client.send("POST", f"/rest/api/2/issue/{key_a}/remotelink",
                                        {"object": {"url": "https://example.invalid/ohj-probe", "title": "oh-my-jira 探測"}}))
-    epic = find_type(meta, lambda t: t.get("name") == "Epic")
+    epic = find_type(meta, is_epic)
     epic_link = field_by_schema(fields, "com.pyxis.greenhopper.jira:gh-epic-link")
     epic_name = field_by_schema(fields, "com.pyxis.greenhopper.jira:gh-epic-label")
     if epic and epic_link:
@@ -186,7 +194,7 @@ def run_writes(client, report, project):
 
 def run_structure(client, report, project):
     report.add("## Structure 寫入實測（任務 1.2）")
-    meta = client.get("/rest/api/2/issue/createmeta", projectKeys=project)[1]
+    meta = client.get(types_path(project), maxResults=50)[1]
     std = find_type(meta, lambda t: not t.get("subtask"))
     issue_key, issue_id = (new_issue(client, report, "Structure 節點", project, std["id"]) if std else (None, None))
     ok, data = report.step("建立 structure", client.send("POST", "/rest/structure/2.0/structure",

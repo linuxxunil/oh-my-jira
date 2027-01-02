@@ -1,0 +1,7 @@
+.git
+**/node_modules
+internal/web/dist/*
+!internal/web/dist/.gitignore
+data
+hq-reports
+.env

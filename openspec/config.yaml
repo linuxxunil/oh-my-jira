@@ -1,0 +1,7 @@
+schema: spec-driven
+skillsScope: project
+
+context: |
+  Language: 繁體中文
+  All artifacts must be written in 繁體中文.
+  Keep OpenSpec structural headings and SHALL/MUST keywords in English.

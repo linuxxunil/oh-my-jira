@@ -1,0 +1,2 @@
+CREATE UNIQUE INDEX ON boards (hq_id) WHERE hq_id IS NOT NULL;
+CREATE UNIQUE INDEX ON sprints (hq_id) WHERE hq_id IS NOT NULL;

@@ -1,0 +1,55 @@
+# 備份到另一台機器：把它的目錄掛載到本機，在掛載點建立 .ohj-backup-target，並設定 OHJ_BACKUP_DIR。
+# 流程見 docs/operations.md。
+services:
+  db:
+    command: >
+      postgres -c shared_buffers=${OHJ_PG_SHARED_BUFFERS:-1GB} -c effective_cache_size=${OHJ_PG_CACHE_SIZE:-3GB}
+      -c work_mem=16MB -c random_page_cost=1.1 -c max_connections=100
+      -c archive_mode=on -c archive_timeout=600
+      -c "archive_command=if test -f /spool/wal/%f; then cmp -s %p /spool/wal/%f; else cp %p /spool/wal/.%f && mv /spool/wal/.%f /spool/wal/%f; fi"
+    volumes:
+      - spool:/spool
+      - pgsocket:/var/run/postgresql
+
+  backup:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    entrypoint: ["sh", "/scripts/backup.sh"]
+    environment:
+      OHJ_BACKUP_INTERVAL: ${OHJ_BACKUP_INTERVAL:-600}
+      OHJ_BACKUP_BASE_HOURS: ${OHJ_BACKUP_BASE_HOURS:-24}
+      OHJ_BACKUP_KEEP: ${OHJ_BACKUP_KEEP:-7}
+    depends_on:
+      db: {condition: service_healthy}
+      api: {condition: service_healthy}
+    volumes:
+      - spool:/spool
+      - pgsocket:/var/run/postgresql
+      - attachments:/attachments:ro
+      - ./deploy/backup:/scripts:ro
+      - ${OHJ_BACKUP_DIR:?請設定 OHJ_BACKUP_DIR（另一台機器的掛載點）}:/backup
+
+  # docker compose --profile restore run --rm restore
+  restore:
+    image: postgres:17-alpine
+    profiles: [restore]
+    entrypoint: ["sh", "/scripts/restore.sh"]
+    environment:
+      OHJ_RESTORE_TIME: ${OHJ_RESTORE_TIME:-}
+      OHJ_RESTORE_ACCEPT_PARTIAL: ${OHJ_RESTORE_ACCEPT_PARTIAL:-}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - attachments:/attachments
+      - ./deploy/backup:/scripts:ro
+      - ${OHJ_BACKUP_DIR:?}:/backup
+
+  api:
+    environment:
+      OHJ_BACKUP_EXPECTED: "true"
+  worker:
+    environment:
+      OHJ_BACKUP_EXPECTED: "true"
+
+volumes:
+  spool:
+  pgsocket:
